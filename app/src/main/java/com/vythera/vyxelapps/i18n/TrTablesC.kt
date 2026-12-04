@@ -230,6 +230,7 @@ Off — browsing and search need a connection ⇒ Disattivato — navigazione e 
 Nothing saved yet ⇒ Ancora nulla di salvato
 {apps} apps · {size} · synced {when} ⇒ {apps} app · {size} · sincronizzato {when}
 partly ⇒ in parte
+Keeps every source's app list on this phone, so browsing and search work without a connection and answer before the network does. Releases and files still load when you open an app. ⇒ Conserva l'elenco app di ogni fonte su questo telefono, così navigazione e ricerca funzionano senza connessione e rispondono prima della rete. Versioni e file si caricano comunque aprendo un'app.
 Keep an offline catalogue ⇒ Mantieni un catalogo offline
 Synced once a day in the background ⇒ Sincronizzato una volta al giorno in background
 Sync on Wi-Fi only ⇒ Sincronizza solo su Wi-Fi
@@ -477,6 +478,7 @@ Off — browsing and search need a connection ⇒ Выключено — для 
 Nothing saved yet ⇒ Пока ничего не сохранено
 {apps} apps · {size} · synced {when} ⇒ {apps} прил. · {size} · синхр. {when}
 partly ⇒ частично
+Keeps every source's app list on this phone, so browsing and search work without a connection and answer before the network does. Releases and files still load when you open an app. ⇒ Хранит список приложений каждого источника на телефоне, чтобы просмотр и поиск работали без сети и отвечали раньше неё. Релизы и файлы по-прежнему загружаются при открытии приложения.
 Keep an offline catalogue ⇒ Хранить офлайн-каталог
 Synced once a day in the background ⇒ Синхронизация раз в день в фоне
 Sync on Wi-Fi only ⇒ Синхронизировать только по Wi-Fi
@@ -724,6 +726,7 @@ Off — browsing and search need a connection ⇒ 已关闭 — 浏览和搜索�
 Nothing saved yet ⇒ 尚未保存任何内容
 {apps} apps · {size} · synced {when} ⇒ {apps} 个应用 · {size} · {when}同步
 partly ⇒ 部分
+Keeps every source's app list on this phone, so browsing and search work without a connection and answer before the network does. Releases and files still load when you open an app. ⇒ 在本机保存每个来源的应用列表，无网络也能浏览和搜索，并先于网络给出结果。打开应用时仍会加载版本和文件。
 Keep an offline catalogue ⇒ 保留离线目录
 Synced once a day in the background ⇒ 每天在后台同步一次
 Sync on Wi-Fi only ⇒ 仅在 Wi-Fi 下同步

@@ -230,6 +230,7 @@ Off — browsing and search need a connection ⇒ Aus — Stöbern und Suchen br
 Nothing saved yet ⇒ Noch nichts gespeichert
 {apps} apps · {size} · synced {when} ⇒ {apps} Apps · {size} · synchronisiert {when}
 partly ⇒ teilweise
+Keeps every source's app list on this phone, so browsing and search work without a connection and answer before the network does. Releases and files still load when you open an app. ⇒ Speichert die App-Liste jeder Quelle auf diesem Telefon, damit Stöbern und Suchen ohne Verbindung funktionieren und vor dem Netz antworten. Releases und Dateien laden weiterhin beim Öffnen einer App.
 Keep an offline catalogue ⇒ Offline-Katalog behalten
 Synced once a day in the background ⇒ Einmal täglich im Hintergrund synchronisiert
 Sync on Wi-Fi only ⇒ Nur über WLAN synchronisieren
@@ -477,6 +478,7 @@ Off — browsing and search need a connection ⇒ オフ — 閲覧と検索に�
 Nothing saved yet ⇒ まだ何も保存されていません
 {apps} apps · {size} · synced {when} ⇒ {apps} 個のアプリ · {size} · {when}に同期
 partly ⇒ 一部
+Keeps every source's app list on this phone, so browsing and search work without a connection and answer before the network does. Releases and files still load when you open an app. ⇒ 各ソースのアプリ一覧をこの端末に保存し、接続なしでも閲覧・検索でき、ネットワークより先に結果を表示します。リリースやファイルはアプリを開いたときに読み込まれます。
 Keep an offline catalogue ⇒ オフラインカタログを保持
 Synced once a day in the background ⇒ バックグラウンドで1日1回同期
 Sync on Wi-Fi only ⇒ Wi-Fi のみで同期
@@ -724,6 +726,7 @@ Off — browsing and search need a connection ⇒ Desligado — navegar e pesqui
 Nothing saved yet ⇒ Nada salvo ainda
 {apps} apps · {size} · synced {when} ⇒ {apps} apps · {size} · sincronizado {when}
 partly ⇒ parcialmente
+Keeps every source's app list on this phone, so browsing and search work without a connection and answer before the network does. Releases and files still load when you open an app. ⇒ Mantém a lista de apps de cada fonte neste telefone, para navegar e pesquisar sem conexão e responder antes da rede. Versões e arquivos ainda carregam ao abrir um app.
 Keep an offline catalogue ⇒ Manter um catálogo offline
 Synced once a day in the background ⇒ Sincronizado uma vez por dia em segundo plano
 Sync on Wi-Fi only ⇒ Sincronizar só no Wi-Fi

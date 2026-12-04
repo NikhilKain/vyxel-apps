@@ -230,6 +230,7 @@ Off — browsing and search need a connection ⇒ 꺼짐 — 둘러보기와 검
 Nothing saved yet ⇒ 아직 저장된 항목이 없습니다
 {apps} apps · {size} · synced {when} ⇒ 앱 {apps}개 · {size} · {when} 동기화
 partly ⇒ 일부
+Keeps every source's app list on this phone, so browsing and search work without a connection and answer before the network does. Releases and files still load when you open an app. ⇒ 각 소스의 앱 목록을 이 휴대전화에 보관해, 연결 없이도 둘러보고 검색하며 네트워크보다 먼저 결과를 보여줍니다. 릴리스와 파일은 앱을 열 때 불러옵니다.
 Keep an offline catalogue ⇒ 오프라인 카탈로그 유지
 Synced once a day in the background ⇒ 백그라운드에서 하루 한 번 동기화
 Sync on Wi-Fi only ⇒ Wi-Fi에서만 동기화
@@ -477,6 +478,7 @@ Off — browsing and search need a connection ⇒ متوقف — التصفح و
 Nothing saved yet ⇒ لم يُحفظ شيء بعد
 {apps} apps · {size} · synced {when} ⇒ {apps} تطبيق · {size} · تمت المزامنة {when}
 partly ⇒ جزئيًا
+Keeps every source's app list on this phone, so browsing and search work without a connection and answer before the network does. Releases and files still load when you open an app. ⇒ يحفظ قائمة تطبيقات كل مصدر على هذا الهاتف، ليعمل التصفح والبحث دون اتصال ويجيبا قبل الشبكة. تُحمَّل الإصدارات والملفات عند فتح التطبيق.
 Keep an offline catalogue ⇒ الاحتفاظ بكتالوج دون اتصال
 Synced once a day in the background ⇒ مزامنة مرة يوميًا في الخلفية
 Sync on Wi-Fi only ⇒ المزامنة عبر Wi-Fi فقط
@@ -724,6 +726,7 @@ Off — browsing and search need a connection ⇒ Uit — bladeren en zoeken heb
 Nothing saved yet ⇒ Nog niets opgeslagen
 {apps} apps · {size} · synced {when} ⇒ {apps} apps · {size} · gesynchroniseerd {when}
 partly ⇒ deels
+Keeps every source's app list on this phone, so browsing and search work without a connection and answer before the network does. Releases and files still load when you open an app. ⇒ Bewaart de app-lijst van elke bron op deze telefoon, zodat bladeren en zoeken zonder verbinding werken en eerder antwoorden dan het netwerk. Releases en bestanden laden nog steeds bij het openen van een app.
 Keep an offline catalogue ⇒ Offline catalogus bijhouden
 Synced once a day in the background ⇒ Eén keer per dag op de achtergrond gesynchroniseerd
 Sync on Wi-Fi only ⇒ Alleen via wifi synchroniseren

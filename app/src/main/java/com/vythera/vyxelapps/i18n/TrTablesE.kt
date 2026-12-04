@@ -230,6 +230,7 @@ Off — browsing and search need a connection ⇒ Kapalı — gezinme ve arama b
 Nothing saved yet ⇒ Henüz kaydedilen bir şey yok
 {apps} apps · {size} · synced {when} ⇒ {apps} uygulama · {size} · {when} eşitlendi
 partly ⇒ kısmen
+Keeps every source's app list on this phone, so browsing and search work without a connection and answer before the network does. Releases and files still load when you open an app. ⇒ Her kaynağın uygulama listesini bu telefonda tutar; gezinme ve arama bağlantısız çalışır ve ağdan önce yanıt verir. Sürümler ve dosyalar bir uygulamayı açınca yine yüklenir.
 Keep an offline catalogue ⇒ Çevrimdışı katalog tut
 Synced once a day in the background ⇒ Arka planda günde bir kez eşitlenir
 Sync on Wi-Fi only ⇒ Yalnızca Wi-Fi ile eşitle
@@ -477,6 +478,7 @@ Off — browsing and search need a connection ⇒ Wyłączony — przeglądanie 
 Nothing saved yet ⇒ Nic jeszcze nie zapisano
 {apps} apps · {size} · synced {when} ⇒ {apps} aplikacji · {size} · zsynchronizowano {when}
 partly ⇒ częściowo
+Keeps every source's app list on this phone, so browsing and search work without a connection and answer before the network does. Releases and files still load when you open an app. ⇒ Przechowuje listę aplikacji z każdego źródła na tym telefonie, by przeglądanie i wyszukiwanie działały bez połączenia i odpowiadały przed siecią. Wydania i pliki nadal ładują się po otwarciu aplikacji.
 Keep an offline catalogue ⇒ Przechowuj katalog offline
 Synced once a day in the background ⇒ Synchronizacja raz dziennie w tle
 Sync on Wi-Fi only ⇒ Synchronizuj tylko przez Wi-Fi
@@ -724,6 +726,7 @@ Off — browsing and search need a connection ⇒ Av — bläddring och sökning
 Nothing saved yet ⇒ Inget sparat än
 {apps} apps · {size} · synced {when} ⇒ {apps} appar · {size} · synkad {when}
 partly ⇒ delvis
+Keeps every source's app list on this phone, so browsing and search work without a connection and answer before the network does. Releases and files still load when you open an app. ⇒ Sparar varje källas applista på telefonen, så att bläddring och sökning fungerar utan anslutning och svarar före nätverket. Versioner och filer laddas fortfarande när du öppnar en app.
 Keep an offline catalogue ⇒ Behåll en offlinekatalog
 Synced once a day in the background ⇒ Synkas en gång om dagen i bakgrunden
 Sync on Wi-Fi only ⇒ Synka bara via wifi

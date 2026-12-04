@@ -1,6 +1,6 @@
 package com.vythera.vyxelapps.i18n
 
-// Added for 1.1.8: Vyxel Pro, the new widgets, and the strings GitHub issue #19 found untranslated.
+// Added for 1.1.8: the new widgets, and the strings GitHub issue #19 found untranslated.
 // One "English ⇒ Translation" pair per line; see Tr.kt.
 internal const val TR_HINDI_H = """
 Setting up on this phone ⇒ इस फ़ोन पर सेट हो रहा है

@@ -28,14 +28,13 @@
 <img src="docs/readme/divider.png" width="100%" alt=""/>
 
 <a id="whats-new"></a>
-## 🆕 New in v1.1.6 — Drift
+## 🆕 New in v1.1.9 — Sakura
 
-- **📂 Custom repositories.** Add an F-Droid catalog, a GitHub, GitLab or Codeberg project, or an APK download page, then browse it from App sources.
-- **🎛️ Update controls.** Skip a version, exclude an app, set a preferred update source, or lock one app to one source.
-- **📌 Better tracking.** Track an app before installing it, or add a repo directly by link.
-- **🌊 New dock animation.** The selected icon floats in its own circle, dips behind the dock and rises at the next tab.
-- **💎 A refined look.** New sign-in and welcome screens, softer controls, and rounded app icons.
-- **↩️ Your place, kept.** Back returns to your exact scroll position across the app.
+- **🌸 A new look.** A warm Sakura theme, rounded type, big page titles and a floating dock with labelled tabs. Your own accent or dynamic colour still wins.
+- **🔄 Vyxel updates itself.** New versions download, get their signature checked and install right inside the app (Settings → About → Check for updates).
+- **🛠 Update all, fixed.** Downloads keep running when Android's install prompt opens, updates without a direct link install, GitLab apps find their APK, and failures say why with a Try again button.
+- **🧪 Pre-releases.** They show up in Updates when "Show pre-releases" is on.
+- **🧭 More from dev.** A new Explore tab with all of the developer's apps.
 
 [Full release notes →](https://github.com/NikhilKain/vyxel-apps/releases)
 
@@ -113,15 +112,15 @@ Dismissible banners for giveaways, releases and community updates.
 <img src="docs/readme/themes.png" width="100%" alt="Themes: Expressive (free), Liquid Glass Light, Liquid Glass Dark, Neon Punk and Cyberpunk (Pro), and the Atelier skin"/>
 
 <a id="liquid-glass-pro"></a>
-### 💎 Liquid Glass Pro <sub>(optional)</sub>
+### 💎 Vyxel Pro <sub>(optional)</sub>
 
-Four premium themes — **Liquid Glass Dark**, **Liquid Glass Light**, **Neon Punk** and **Cyberpunk** — built on real-time backdrop blur, all unlocked with a single licence key. A free 30-second preview is available before you buy.
+Five premium themes — **Liquid Glass Dark**, **Liquid Glass Light**, **Neon Punk**, **Cyberpunk** and **Atelier** — plus Pro tools: smart updates, ready-to-install pre-downloads, permission review, rollback, app lists, the weekly summary and two Pro widgets. All unlocked once with a single licence key.
 
 The app is fully usable without it — see [Open core](#open-core) for exactly what is and isn't included.
 
 <div align="center">
 
-[![Get Liquid Glass Pro](https://img.shields.io/badge/Get_Liquid_Glass_Pro-5FF5D3?style=for-the-badge&logo=gumroad&logoColor=5FF5D3&labelColor=0B1D4F)](https://narzo7.gumroad.com/l/suayy)
+[![Get Vyxel Pro](https://img.shields.io/badge/Get_Vyxel_Pro-5FF5D3?style=for-the-badge&labelColor=0B1D4F)](https://buy.polar.sh/polar_cl_JCUJRv74aKbxCuYp55KAu5WVbxFDEU6fjOWt03xXn40)
 
 </div>
 
@@ -236,7 +235,7 @@ The open core is this repository. Grab the **Source code** archive attached to a
 - SQLite with FTS4 — the offline catalogue and its instant search
 - [Shizuku](https://shizuku.rikka.app/) — silent installs without root
 - [AndroidX Security Crypto](https://developer.android.com/jetpack/androidx/releases/security) — encrypted storage for tokens and licence keys
-- [Backdrop](https://github.com/Kyant0/Backdrop) — real-time blur for the glass dock (and the Liquid Glass Pro themes in the official build)
+- [Backdrop](https://github.com/Kyant0/Backdrop) — real-time blur for the glass dock (and the Liquid Glass themes in the official build)
 
 <a id="contributing"></a>
 ## 🤝 Contributing
@@ -255,7 +254,7 @@ Contributions are welcome! Open an issue first to discuss what you'd like to cha
 If Vyxel Apps is useful to you:
 
 - ⭐ Star this repo
-- 💎 Grab [Liquid Glass Pro](https://narzo7.gumroad.com/l/suayy) — it's the main thing that funds ongoing development
+- 💎 Grab [Vyxel Pro](https://buy.polar.sh/polar_cl_JCUJRv74aKbxCuYp55KAu5WVbxFDEU6fjOWt03xXn40) — it's the main thing that funds ongoing development
 - 🐦 Share it with your friends
 - 🐛 Report bugs in [Issues](https://github.com/NikhilKain/vyxel-apps/issues)
 - 📝 Send feedback with the in-app feedback button
