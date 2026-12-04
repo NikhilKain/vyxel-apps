@@ -128,6 +128,28 @@ class GitHubRateLimitTest {
         assertNull(githubHttpCode(null))
     }
 
+    @Test
+    fun lateResponseCannotRestoreAnOlderWindow() {
+        fun response(reset: Long, remaining: Int) = okhttp3.Response.Builder()
+            .request(okhttp3.Request.Builder().url("https://api.github.com/search/repositories").build())
+            .protocol(okhttp3.Protocol.HTTP_1_1).code(200).message("OK")
+            .header("X-RateLimit-Limit", "30")
+            .header("X-RateLimit-Remaining", remaining.toString())
+            .header("X-RateLimit-Reset", reset.toString())
+            .build()
+        GitHubRateLimit.reset()
+        try {
+            GitHubRateLimit.record(response(200, 29))
+            GitHubRateLimit.record(response(100, 0))
+            assertEquals(200L, GitHubRateLimit.buckets.value.getValue("search").resetEpochSeconds)
+            assertEquals(29, GitHubRateLimit.buckets.value.getValue("search").remaining)
+            GitHubRateLimit.record(response(200, 27))
+            GitHubRateLimit.record(response(200, 28))
+            assertEquals(27, GitHubRateLimit.buckets.value.getValue("search").remaining)
+        } finally {
+            GitHubRateLimit.reset()
+        }
+    }
     private fun httpException(code: Int) = retrofit2.HttpException(
         retrofit2.Response.error<Any>(
             code,

@@ -1,0 +1,23 @@
+<resources>
+    <color name="widget_surface">#FCF8FF</color>
+    <color name="widget_surface_high">#EEEAF8</color>
+    <color name="widget_on_surface">#1B1B21</color>
+    <color name="widget_on_surface_variant">#5E5C6B</color>
+    <color name="widget_primary">#5A51D6</color>
+    <color name="widget_on_primary">#FFFFFF</color>
+    <color name="widget_primary_container">#E4DFFF</color>
+    <color name="widget_on_primary_container">#17105C</color>
+    <color name="widget_tertiary_container">#FFDCCF</color>
+    <color name="widget_outline">#D7D3E4</color>
+
+    <color name="widget_pack_surface">@color/widget_surface</color>
+    <color name="widget_pack_gradient">@color/widget_surface_high</color>
+    <color name="widget_pack_text">@color/widget_on_surface</color>
+    <color name="widget_pack_secondary">@color/widget_on_surface_variant</color>
+    <color name="widget_pack_accent">@color/widget_primary</color>
+    <color name="widget_pack_border">@color/widget_outline</color>
+    <color name="widget_pack_panel">@color/widget_surface_high</color>
+    <color name="widget_pack_button">@color/widget_primary</color>
+    <color name="widget_pack_on_button">@color/widget_on_primary</color>
+    <color name="widget_pack_icon">@color/widget_primary_container</color>
+</resources>

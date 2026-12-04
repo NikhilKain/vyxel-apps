@@ -1,0 +1,19 @@
+<resources>
+ <string name="widget_search_label">Vyxel · Search</string>
+ <string name="widget_search_title">Search apps</string>
+ <string name="widget_search_description">Open search across your app sources</string>
+ <string name="widget_updates_label">Vyxel · Updates</string>
+ <string name="widget_updates_title">Review app updates</string>
+ <string name="widget_updates_description">Saved release updates · Tap to review and check</string>
+ <string name="widget_tracked_label">Vyxel · Tracked apps</string>
+ <string name="widget_tracked_title">Your watchlist</string>
+ <string name="widget_tracked_description">Follow app releases from the Updates screen</string>
+ <string name="widget_check_updates">Check for updates</string>
+ <string name="widget_pack_title">Home-screen widgets</string>
+ <string name="widget_pack_subtitle">Your apps, one tap away. Choose a widget to add.</string>
+ <string name="widget_add">Add</string>
+ <string name="widget_pin_help">Touch and hold your home screen, choose Widgets, then Vyxel Apps.</string>
+ <plurals name="widget_saved_updates"><item quantity="one">%d saved update</item><item quantity="other">%d saved updates</item></plurals>
+ <plurals name="widget_tracked_count"><item quantity="one">%d tracked app</item><item quantity="other">%d tracked apps</item></plurals>
+</resources>
+

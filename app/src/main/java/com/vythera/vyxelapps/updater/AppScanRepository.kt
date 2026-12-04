@@ -33,8 +33,8 @@ class AppScanRepository(private val context: Context) {
         val apps = pm
             .getInstalledPackages(PackageManager.MATCH_ALL + signatureFlag())
             .asSequence()
-            .filter { (it.applicationInfo?.flags ?: 0) and ApplicationInfo.FLAG_SYSTEM == 0 }
-            .filter { (it.applicationInfo?.flags ?: 0) and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP == 0 }
+            .filter { val flags=it.applicationInfo?.flags ?: 0
+                flags and ApplicationInfo.FLAG_SYSTEM == 0 || flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0 }
             .filter { it.applicationInfo?.enabled != false }
             .filter { pkg ->
                 // Never scan ourselves — Vyxel updates through its own release flow.

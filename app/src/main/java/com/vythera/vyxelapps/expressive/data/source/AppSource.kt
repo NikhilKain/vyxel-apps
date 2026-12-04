@@ -25,4 +25,11 @@ interface AppSource {
      * Returns [item] unchanged when there is nothing more to fetch.
      */
     suspend fun resolve(item: AppItem): AppItem = item
+
+    /**
+     * This source's catalogue in one of a source page's orders, already ordered —
+     * or empty when the source has no ordering of its own for it, in which case the
+     * page reorders [featured] locally (see Orderings.kt).
+     */
+    suspend fun listing(order: Listing): List<AppItem> = emptyList()
 }

@@ -2,7 +2,7 @@ package com.vythera.vyxelapps.expressive.ui
 
 import java.util.concurrent.TimeUnit
 
-/** Compact count: 1200 -> "1.2k", 3_400_000 -> "3.4M". */
+/** Compact count: 1200 -> "1.2k", 3_400_000 -> "3.4M", 5_000_000_000 -> "5B". */
 fun formatCount(value: Long): String = when {
     value <= 0L -> ""
     value < 1_000L -> value.toString()
@@ -10,9 +10,16 @@ fun formatCount(value: Long): String = when {
         val k = value / 100L / 10.0
         if (k >= 100) "${k.toInt()}k" else "${trimZero(k)}k"
     }
-    else -> {
+    value < 1_000_000_000L -> {
         val m = value / 100_000L / 10.0
         if (m >= 100) "${m.toInt()}M" else "${trimZero(m)}M"
+    }
+    // Play is the first source whose figures reach ten digits. No repository has a
+    // billion stars, but WhatsApp has twelve billion installs, and without this tier
+    // the count rendered as "12291M" and wrapped onto two lines inside its chip.
+    else -> {
+        val b = value / 100_000_000L / 10.0
+        if (b >= 100) "${b.toInt()}B" else "${trimZero(b)}B"
     }
 }
 

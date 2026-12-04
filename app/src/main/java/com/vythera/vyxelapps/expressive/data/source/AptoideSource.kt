@@ -95,40 +95,58 @@ class AptoideSource : AppSource {
         }.getOrNull() ?: return emptyList()
 
         return list.mapNotNull { element ->
-            val entry = runCatching { element.jsonObject }.getOrNull() ?: return@mapNotNull null
-            val pkg = entry.str("package") ?: return@mapNotNull null
-            val file = entry["file"]?.jsonObject
-
-            // The safety gate. Not a warning badge — an exclusion.
-            val rank = file?.get("malware")?.jsonObject.str("rank")
-            if (!rank.equals(TRUSTED, ignoreCase = true)) return@mapNotNull null
-
-            val download = file.str("path") ?: file.str("path_alt") ?: return@mapNotNull null
-            val signer = file?.get("signature")?.jsonObject.str("owner")
-
-            AppItem(
-                id = "Aptoide:$pkg",
-                source = SourceId.Aptoide,
-                name = entry.str("name") ?: pkg,
-                // Populated properly by resolve(); until then the signer is the most
-                // useful thing that can be said about a proprietary binary.
-                summary = signer?.let { "Signed by ${it.commonName()}" }.orEmpty(),
-                description = "",
-                iconUrl = entry.str("icon"),
-                packageName = pkg,
-                version = file.str("vername"),
-                versionCode = file?.num("vercode") ?: 0L,
-                updatedAt = entry.str("updated").toEpochMillisOrZero(),
-                author = entry["developer"]?.jsonObject.str("name"),
-                downloadUrl = download,
-                sizeBytes = entry.num("size") ?: file?.num("filesize") ?: 0L,
-                installs = entry["stats"]?.jsonObject.num("downloads") ?: 0L,
-                // Only TRUSTED entries reach here, so the badge is honest by
-                // construction rather than by a second guess.
-                verified = true,
-                screenshots = listOfNotNull(entry.str("graphic")),
-            )
+            runCatching { element.jsonObject }.getOrNull()?.let(::parseEntry)
         }
+    }
+
+    /**
+     * One app by package name, or null when Aptoide has no trusted build of it.
+     *
+     * The update list, the installed list and the tracked apps all know an app only
+     * by its package. This is what lets their pages find an installable file for an
+     * app that no browsable source carries — a Play-only app on a signed-out phone.
+     */
+    suspend fun byPackage(packageName: String): AppItem? = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = Net.getString("$API/app/getMeta?package_name=$packageName", retries = 1)
+            Net.json.parseToJsonElement(body).jsonObject["data"]?.jsonObject?.let(::parseEntry)
+        }.getOrNull()
+    }
+
+    /** A list entry and a getMeta body share one shape, so they share one parser. */
+    private fun parseEntry(entry: JsonObject): AppItem? {
+        val pkg = entry.str("package") ?: return null
+        val file = entry["file"]?.jsonObject
+
+        // The safety gate. Not a warning badge — an exclusion.
+        val rank = file?.get("malware")?.jsonObject.str("rank")
+        if (!rank.equals(TRUSTED, ignoreCase = true)) return null
+
+        val download = file.str("path") ?: file.str("path_alt") ?: return null
+        val signer = file?.get("signature")?.jsonObject.str("owner")
+
+        return AppItem(
+            id = "Aptoide:$pkg",
+            source = SourceId.Aptoide,
+            name = entry.str("name") ?: pkg,
+            // Populated properly by resolve(); until then the signer is the most
+            // useful thing that can be said about a proprietary binary.
+            summary = signer?.let { "Signed by ${it.commonName()}" }.orEmpty(),
+            description = "",
+            iconUrl = entry.str("icon"),
+            packageName = pkg,
+            version = file.str("vername"),
+            versionCode = file?.num("vercode") ?: 0L,
+            updatedAt = entry.str("updated").toEpochMillisOrZero(),
+            author = entry["developer"]?.jsonObject.str("name"),
+            downloadUrl = download,
+            sizeBytes = entry.num("size") ?: file?.num("filesize") ?: 0L,
+            installs = entry["stats"]?.jsonObject.num("downloads") ?: 0L,
+            // Only TRUSTED entries reach here, so the badge is honest by
+            // construction rather than by a second guess.
+            verified = true,
+            screenshots = listOfNotNull(entry.str("graphic")),
+        )
     }
 }
 

@@ -7,6 +7,8 @@ import com.vythera.vyxelapps.expressive.data.model.Platform
 import com.vythera.vyxelapps.expressive.data.model.SourceId
 import com.vythera.vyxelapps.expressive.data.model.SourceState
 import com.vythera.vyxelapps.expressive.data.source.AppSource
+import com.vythera.vyxelapps.expressive.data.source.FdroidReposSource
+import com.vythera.vyxelapps.expressive.data.source.TapTapSource
 import com.vythera.vyxelapps.expressive.data.source.CdnSource
 import com.vythera.vyxelapps.expressive.data.source.CodebergSource
 import com.vythera.vyxelapps.expressive.data.source.FdroidRepoSource
@@ -14,6 +16,9 @@ import com.vythera.vyxelapps.expressive.data.source.FlathubSource
 import com.vythera.vyxelapps.expressive.data.source.GitHubSource
 import com.vythera.vyxelapps.expressive.data.source.GitLabSource
 import com.vythera.vyxelapps.expressive.data.source.AptoideSource
+import com.vythera.vyxelapps.expressive.data.source.ApkMirrorSource
+import com.vythera.vyxelapps.expressive.data.source.ApkPureSource
+import com.vythera.vyxelapps.expressive.data.source.UptodownSource
 import com.vythera.vyxelapps.expressive.data.source.AuroraSource
 import com.vythera.vyxelapps.expressive.data.source.ModuleRepoFormat
 import com.vythera.vyxelapps.expressive.data.source.ModuleRepoSource
@@ -38,6 +43,14 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import com.vythera.vyxelapps.expressive.core.net.Net
+import com.vythera.vyxelapps.expressive.data.offline.OfflineCatalog
 import java.io.File
 
 /**
@@ -68,10 +81,15 @@ class CatalogRepository(
          */
         const val MIN_CDN_MODULES = 50
 
+        val REPO_URL_HOSTS = setOf("github.com", "gitlab.com", "codeberg.org")
+
+        /** "owner/repo" typed into search on its own. */
+        val BARE_REPO = Regex("""[a-z0-9-]+/[a-z0-9._-]+""")
+
         /**
          * Purpose-based sections, matched against each source's own category
          * vocabulary. Deliberately few: six sections a reader can hold in their
-         * head beats eighteen they scroll past.
+         * head beats sixteen they scroll past.
          */
         val CATEGORY_RAILS: List<Triple<String, String, (List<String>) -> Boolean>> = listOf(
             Triple("Privacy & security", "Keep your data yours") { c: List<String> ->
@@ -107,7 +125,33 @@ class CatalogRepository(
         )
 
         /** Hard ceiling per source per search, so one hung endpoint can't stall it. */
-        const val SEARCH_TIMEOUT_MS = 12_000L
+        const val SEARCH_TIMEOUT_MS = 5_000L
+
+        /** A source synced more recently than this is skipped by an unforced sync. */
+        const val SYNC_FRESH_MS = 20L * 60 * 60 * 1000
+
+        /** Sources whose listing is read from the GitHub API and spends its quota. */
+        val GITHUB_BOUND = setOf(SourceId.GitHub)
+
+        /**
+         * Requests a background sync must leave untouched. The anonymous budget is
+         * 60 an hour; this keeps half of it for the user opening the app.
+         */
+        const val GITHUB_RESERVE = 30
+
+        /**
+         * The ceiling for a source that timed out on the previous query.
+         *
+         * Twelve seconds was the same budget for every source on every keystroke, and
+         * the spinner ran until the slowest one spent it — so a search that had its
+         * answer on screen in 300ms still read as "searching" for another eleven
+         * seconds. A source that has just proved it is slow gets a much shorter rope
+         * on the next query rather than holding the whole search open again.
+         */
+        const val SEARCH_RETRY_TIMEOUT_MS = 1_500L
+
+        /** How many recent queries to keep answers for, for instant re-search. */
+        const val SEARCH_MEMO_SIZE = 24
 
         /**
          * Sources with no counterpart in Classic's `AppSource` enum.
@@ -119,7 +163,11 @@ class CatalogRepository(
          */
         val EXPRESSIVE_ONLY = listOf(
             SourceId.Aptoide,
+            SourceId.ApkPure,
+            SourceId.Uptodown,
+            SourceId.ApkMirror,
             SourceId.Aurora,
+
             SourceId.MagiskAlt,
             SourceId.Googlers,
             SourceId.XposedRepo,
@@ -153,24 +201,41 @@ class CatalogRepository(
 
     private val flathub = FlathubSource()
 
+    /** The developers' own repos — the Droid-ify / Neo Store default set. */
+    val devRepos = FdroidReposSource(cacheDir)
+
     /** Tier 1 in front of every live source. See [CdnSource]. */
     private val cdn = CdnSource(context)
 
     private val github = GitHubSource(
-        tokenProvider = { githubToken },
+        tokenProvider = { com.vythera.vyxelapps.api.GitHubToken.effective(githubToken) },
         onTokenRejected = { _githubTokenRejected.value = true },
     )
+
+
+
+    private val aptoide = AptoideSource()
+
+    /** Also asked by package when a page needs a file; see [findByPackage]. */
+    private val apkPure = ApkPureSource()
 
     private val sources: Map<SourceId, AppSource> = mapOf(
         SourceId.FDroid to fdroid,
         SourceId.IzzyOnDroid to izzy,
+        SourceId.Repos to devRepos,
+        SourceId.TapTap to TapTapSource(),
         SourceId.GitHub to github,
         SourceId.GitLab to GitLabSource(),
         SourceId.Codeberg to CodebergSource(),
         SourceId.Flathub to flathub,
         SourceId.WinGet to WingetSource(),
         SourceId.Aurora to AuroraSource(),
-        SourceId.Aptoide to AptoideSource(),
+        SourceId.Aptoide to aptoide,
+        SourceId.ApkPure to apkPure,
+        SourceId.Uptodown to UptodownSource(),
+        SourceId.ApkMirror to ApkMirrorSource(com.vythera.vyxelapps.expressive.data.source.ApkMirrorApi(
+            key = { ApkMirrorKeyStore(context).read() }, sdk = android.os.Build.VERSION.SDK_INT,
+            abi = android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a")),
         // Root modules, from the two indexes that publish real metadata. Same
         // sources Modex reads, so the two apps describe a module identically.
         SourceId.MagiskAlt to ModuleRepoSource(
@@ -192,7 +257,7 @@ class CatalogRepository(
             format = ModuleRepoFormat.GITHUB_ORG,
             org = "Xposed-Modules-Repo",
             familyHint = "LSPosed",
-            tokenProvider = { githubToken },
+            tokenProvider = { com.vythera.vyxelapps.api.GitHubToken.effective(githubToken) },
         ),
         SourceId.MagiskLegacy to ModuleRepoSource(
             id = SourceId.MagiskLegacy,
@@ -200,7 +265,7 @@ class CatalogRepository(
             format = ModuleRepoFormat.GITHUB_ORG,
             org = "Magisk-Modules-Repo",
             familyHint = "Magisk",
-            tokenProvider = { githubToken },
+            tokenProvider = { com.vythera.vyxelapps.api.GitHubToken.effective(githubToken) },
         ),
     )
 
@@ -213,11 +278,21 @@ class CatalogRepository(
         // Surface index sync progress on the Sources screen.
         fdroid.onProgress = { p, note -> setState(SourceId.FDroid, SourceState.Loading(p, note)) }
         izzy.onProgress = { p, note -> setState(SourceId.IzzyOnDroid, SourceState.Loading(p, note)) }
+        devRepos.onProgress = { p, note -> setState(SourceId.Repos, SourceState.Loading(p, note)) }
     }
 
     fun updateToken(token: String) {
         if (token == githubToken) return
+        val previous = githubToken
         githubToken = token
+        // Published so Classic's client authenticates with it too. The two shells store
+        // their settings separately, and a token entered in only one of them used to
+        // leave half the app's GitHub calls anonymous.
+        if (token.isNotBlank()) {
+            com.vythera.vyxelapps.api.GitHubToken.publish(token)
+        } else {
+            com.vythera.vyxelapps.api.GitHubToken.withdraw(previous)
+        }
         // A newly entered token deserves a fresh attempt even if the last one failed.
         _githubTokenRejected.value = false
         github.onTokenChanged()
@@ -245,9 +320,9 @@ class CatalogRepository(
 
     /** Order rails appear in once they've loaded, regardless of who finishes first. */
     private val railOrder = listOf(
-        SourceId.FDroid, SourceId.IzzyOnDroid, SourceId.GitHub,
-        SourceId.Aptoide, SourceId.Codeberg, SourceId.GitLab, SourceId.Aurora,
-        SourceId.Flathub, SourceId.WinGet,
+        SourceId.FDroid, SourceId.IzzyOnDroid, SourceId.Repos, SourceId.GitHub,
+        SourceId.Aptoide, SourceId.TapTap, SourceId.Codeberg, SourceId.GitLab,
+        SourceId.Aurora, SourceId.Flathub, SourceId.WinGet,
     )
 
     fun railRank(id: SourceId): Int =
@@ -324,6 +399,14 @@ class CatalogRepository(
                         )
                         setState(id, SourceState.Ready(items.size, System.currentTimeMillis()))
                         if (items.isNotEmpty()) send(railFor(id, items))
+                        // Every rail the home screen loads is also kept, at no extra
+                        // request: a partial write, which adds and refreshes rows but
+                        // never prunes — only a full sync knows what has gone.
+                        if (offlineEnabled && items.isNotEmpty()) {
+                            withContext(Dispatchers.IO) {
+                                runCatching { offline.write(id, items, complete = false) }
+                            }
+                        }
                     }
                     .onFailure {
                         android.util.Log.w(TAG, "${id.name} failed: ${it.javaClass.simpleName}: ${it.message}")
@@ -331,7 +414,15 @@ class CatalogRepository(
                         // CDN already covered this source the user has working content
                         // and does not need to be told an upstream we also asked was
                         // briefly unavailable.
-                        if (id in cdnCovered) {
+                        // Offline, or the source is down: the saved copy stands in, so
+                        // the rail is still there and still opens.
+                        val saved = if (offlineEnabled && id !in cdnCovered) {
+                            withContext(Dispatchers.IO) { offline.bySource(id) }
+                        } else emptyList()
+                        if (saved.isNotEmpty()) {
+                            send(railFor(id, saved))
+                            setState(id, SourceState.Ready(saved.size, offline.syncedAt(id)))
+                        } else if (id in cdnCovered) {
                             setState(id, SourceState.Ready(0, System.currentTimeMillis()))
                         } else {
                             setState(id, SourceState.Failed(it.friendlyMessage()))
@@ -350,6 +441,10 @@ class CatalogRepository(
             AppRail("Fresh on F-Droid", "Just updated in the main repo", id, items)
         SourceId.IzzyOnDroid ->
             AppRail("IzzyOnDroid picks", "Built straight from upstream", id, items)
+        SourceId.Repos ->
+            AppRail("From the developers' repos", "Signed by the people who make them", id, items)
+        SourceId.TapTap ->
+            AppRail("Hot on TapTap", "The games people are playing now", id, items)
         SourceId.GitHub ->
             AppRail("Starred on GitHub", "Open-source apps by star count", id, items)
         SourceId.Codeberg ->
@@ -364,10 +459,14 @@ class CatalogRepository(
             AppRail("From Aurora OSS", "The Play client and its siblings", id, items)
         SourceId.Aptoide ->
             AppRail("Popular on Aptoide", "Mainstream apps, TRUSTED only", id, items)
-        // Never reaches here — scan-only, so it produces no rail — but the
+        // Never reach here — search-only, so they produce no rail — but the
         // compiler is right to insist every source has an answer.
         SourceId.ApkPure ->
-            AppRail("APKPure", "Update checks only", id, items)
+            AppRail("APKPure", "Mainstream apps, signed by their makers", id, items)
+        SourceId.Uptodown ->
+            AppRail("Uptodown", "Found on Uptodown", id, items)
+        SourceId.ApkMirror ->
+            AppRail("APKMirror", "Found on APKMirror", id, items)
         // Both module repos also feed one merged "Root modules" section higher up
         // the page; these rails are the by-provenance view in the long tail.
         SourceId.MagiskAlt ->
@@ -397,6 +496,9 @@ class CatalogRepository(
         val pool = rails.asSequence()
             .flatMap { it.items.asSequence() }
             .filter { it.iconUrl != null && it.summary.length > 20 }
+            // Play stays out of the banner — and is left out of the pool here, not
+            // filtered afterwards, so the carousel still fills from everything else
+            // instead of shrinking to whatever survived.
             .distinctBy { it.dedupeKey }
             .sortedByDescending { it.stars.toLong() + it.installs / 1000L }
             // Wide enough that the picks visibly change between refreshes, tight
@@ -536,10 +638,80 @@ class CatalogRepository(
      * have had in under a second sat behind it. Each source also gets a hard timeout
      * so a hung endpoint can never pin the query open.
      */
+    /**
+     * Answers to the last few queries, newest last.
+     *
+     * Two things get faster. Re-running a query — backspacing to it, coming back to
+     * the search screen, tapping a recent term — is answered from RAM on the first
+     * frame. And typing forward is too: "insta" is a prefix of "instagram", so the
+     * results already gathered for "insta" are a legitimate first draft of the answer
+     * for "instagram" and go on screen while the network is still being asked.
+     */
+    private val searchMemo = LinkedHashMap<String, List<AppItem>>()
+
+    /** Sources that ran out of time on the previous query. */
+    @Volatile
+    private var slowSources: Set<SourceId> = emptySet()
+
+    private fun memoFor(query: String): List<AppItem>? {
+        val key = query.trim().lowercase()
+        if (key.isEmpty()) return null
+        synchronized(searchMemo) {
+            searchMemo[key]?.let { return it }
+            // Longest prefix of this query that has already been answered: its results
+            // are a superset of the ones this query wants, so they are worth showing
+            // while the real search runs.
+            return searchMemo.entries
+                .filter { key.startsWith(it.key) && it.value.isNotEmpty() }
+                .maxByOrNull { it.key.length }
+                ?.value
+        }
+    }
+
+    private fun remember(query: String, results: List<AppItem>) {
+        val key = query.trim().lowercase()
+        if (key.isEmpty() || results.isEmpty()) return
+        synchronized(searchMemo) {
+            searchMemo.remove(key)
+            searchMemo[key] = results
+            while (searchMemo.size > SEARCH_MEMO_SIZE) {
+                searchMemo.remove(searchMemo.keys.first())
+            }
+        }
+    }
+
     fun searchStreaming(query: String, enabled: Set<SourceId>): Flow<List<AppItem>> = channelFlow {
         val gathered = mutableListOf<AppItem>()
+        // A pasted repo link is matched by the repo's name everywhere but GitHub, which
+        // needs the link itself to fetch that repository directly.
+        val text = searchText(query)
         val lock = Mutex()
         docCache.clear()
+
+        // Whatever a recent query already turned up, on the first frame.
+        memoFor(query)?.let { remembered ->
+            val hits = remembered.filter { it.source in enabled && it.matchesLoosely(text) }
+            if (hits.isNotEmpty()) {
+                lock.withLock {
+                    gathered += hits
+                    send(rank(gathered, query))
+                }
+            }
+        }
+
+        // The offline copy: an indexed lookup on disk, so it answers within a frame or
+        // two, and it is the only answer at all without a connection.
+        if (offlineEnabled) {
+            launch(Dispatchers.IO) {
+                val hits = offline.search(text, enabled)
+                if (hits.isNotEmpty()) {
+                    lock.withLock {
+                        gathered += hits
+                        send(rank(gathered, query))
+                    }
+                }
+            }
+        }
 
         // Answer from memory before touching disk or network.
         //
@@ -551,7 +723,7 @@ class CatalogRepository(
         if (warm.isNotEmpty()) {
             val hits = warm.asSequence()
                 .filter { it.source in enabled }
-                .filter { it.matchesLoosely(query) }
+                .filter { it.matchesLoosely(text) }
                 .take(60)
                 .toList()
             if (hits.isNotEmpty()) {
@@ -565,7 +737,7 @@ class CatalogRepository(
         // The CDN index is already on disk, so it answers in milliseconds and gives
         // the user something to look at while the live APIs are still connecting.
         launch {
-            val hits = runCatching { cdn.search(query) }.getOrDefault(emptyList())
+            val hits = runCatching { cdn.search(text) }.getOrDefault(emptyList())
                 .filter { it.source in enabled }
             if (hits.isNotEmpty()) {
                 lock.withLock {
@@ -582,18 +754,38 @@ class CatalogRepository(
             // from the Modules screen, which has its own search over the same data.
             if (id.heavyCrawl) return@forEach
             launch {
+                // A source that overran on the last query is on a short leash for this
+                // one. It is not dropped — it still gets asked, and if it has grown
+                // quick again it answers inside the small budget and earns the full one
+                // back.
+                val onShortLeash = id in slowSources
+                val budget =
+                    if (onShortLeash) SEARCH_RETRY_TIMEOUT_MS else SEARCH_TIMEOUT_MS
+                // The leash is for one query only, and is let out again whether or not
+                // the source made it this time. Left latched, a source that can never
+                // answer inside the short budget would be held to it for the rest of
+                // the session and would drop out of search entirely — which is a far
+                // worse outcome than the occasional slow query it was meant to avoid.
+                if (onShortLeash) slowSources = slowSources - id
+                var overran = false
                 val items = runCatching {
-                    withTimeout(SEARCH_TIMEOUT_MS) { sources[id]?.search(query).orEmpty() }
+                    withTimeout(budget) { sources[id]?.search(if (id == SourceId.GitHub) query else text).orEmpty() }
                 }.getOrElse { error ->
-                    if (error !is CancellationException) {
+                    if (error is kotlinx.coroutines.TimeoutCancellationException) {
+                        overran = true
+                    } else if (error is CancellationException) {
+                        throw error
+                    } else {
                         android.util.Log.w(TAG, "${id.name} search failed: ${error.message}")
                     }
                     emptyList()
                 }
+                if (overran && !onShortLeash) slowSources = slowSources + id
                 if (items.isEmpty()) return@launch
                 lock.withLock {
                     gathered += items
                     send(rank(gathered, query))
+                    remember(query, gathered.toList())
                 }
             }
         }
@@ -616,6 +808,9 @@ class CatalogRepository(
     @Volatile
     private var warmIndex: List<AppItem> = emptyList()
 
+    /** The CDN index already in memory, limited to [enabled] sources; empty until the first home load. */
+    fun loadedCatalog(enabled: Set<SourceId>): List<AppItem> = warmIndex.filter { it.source in enabled }
+
     /**
      * Cheap prefilter — any token is enough to be a candidate.
      *
@@ -637,9 +832,9 @@ class CatalogRepository(
      * Normalised text per item, reused across every re-rank within a query.
      * Cleared when the query changes.
      */
-    private val docCache = HashMap<String, SearchDoc>()
+    private val docCache = java.util.concurrent.ConcurrentHashMap<AppItem, SearchDoc>()
 
-    private fun docFor(item: AppItem): SearchDoc = docCache.getOrPut(item.id) {
+    private fun docFor(item: AppItem): SearchDoc = docCache.getOrPut(item) {
         SearchDoc.of(
             name = item.name,
             packageName = item.packageName,
@@ -670,11 +865,11 @@ class CatalogRepository(
      * Deliberately not blocking: search must work on the first keystroke of a
      * cold start, with or without this.
      */
-    suspend fun primeSearchTerms(baseUrl: String) {
+    suspend fun primeSearchTerms(baseUrl: String) = withContext(Dispatchers.IO) {
         if (searchTerms.isEmpty() && termsFile.exists()) {
             runCatching { searchTerms = parseTerms(termsFile.readText()) }
         }
-        if (baseUrl.isEmpty()) return
+        if (baseUrl.isEmpty()) return@withContext
         runCatching {
             val fresh = com.vythera.vyxelapps.expressive.core.net.Net
                 .getString("${baseUrl.trimEnd('/')}/v1/search/terms")
@@ -699,14 +894,56 @@ class CatalogRepository(
     }
 
     /** Deduplicates across sources, scores against the query, and orders the result. */
+    /** "github.com/owner/repo" from any spelling of a repository URL; null for anything else. */
+    private fun repoKey(url: String?): String? {
+        val path = url?.trim()?.lowercase()?.substringAfter("://")?.removePrefix("www.")
+            ?.substringBefore('#')?.substringBefore('?')?.trimEnd('/')?.removeSuffix(".git") ?: return null
+        val parts = path.split('/')
+        if (parts.size < 3 || parts[0] !in REPO_URL_HOSTS) return null
+        return parts.take(3).joinToString("/")
+    }
+
+    /** "owner/repo" from a repo link typed into search, with or without the scheme. */
+    private fun linkedRepo(query: String): String? {
+        val q = query.trim()
+        if (q.isEmpty() || q.any { it.isWhitespace() }) return null
+        return repoKey(if ("://" in q) q else "https://$q")?.substringAfter('/')
+    }
+
+    /** The repository a query names: a link, or "owner/repo" typed on its own. */
+    private fun queryRepo(query: String): String? =
+        linkedRepo(query) ?: query.trim().trimEnd('/').lowercase().takeIf { BARE_REPO.matches(it) }
+
+    /**
+     * The words to match entries against. A link is searched by its repo's name:
+     * as text, "https://github.com/…" matched every app mentioning GitHub.
+     */
+    private fun searchText(query: String): String = linkedRepo(query)?.substringAfterLast('/') ?: query
+
+    /** Whether this entry is, or ships from, the repository [repo] ("owner/repo"). */
+    private fun AppItem.isRepo(repo: String): Boolean =
+        repoKey(sourceCodeUrl)?.substringAfter('/') == repo || repoKey(website)?.substringAfter('/') == repo
+
     fun rank(items: List<AppItem>, query: String): List<AppItem> {
+        val target = queryRepo(query)
+        val text = searchText(query)
         val seenPackages = HashSet<String>()
+        val seenStorePackages = HashSet<String>()
+        val seenRepoPackages = HashSet<String>()
         val seenNames = HashSet<String>()
+        // Repositories a store listing already names as its source code. A bare
+        // GitHub repo often has no package id (only its numeric repo id), so the
+        // package check alone let AdAway show once from F-Droid and again from GitHub.
+        val seenStoreRepos = HashSet<String>()
         val unique = ArrayList<AppItem>(items.size)
 
         // Walking in source-trust order means the copy that survives deduplication is
         // the curated one (F-Droid) rather than whichever git mirror answered first.
-        items.sortedBy { sourceRank(it.source) }.forEach { item ->
+        // Within one source, a full entry beats the offline copy of it: the saved row
+        // has no description, and whichever copy survives is the one a tap opens.
+        items.sortedWith(
+            compareBy<AppItem>({ sourceRank(it.source) }, { if (it.description.isEmpty()) 1 else 0 })
+        ).forEach { item ->
             val packageKey = item.packageName?.lowercase()
             val nameKey = normalizeText(item.name)
 
@@ -722,18 +959,26 @@ class CatalogRepository(
             // Name matching still earns its keep for an entry with no package at all
             // — a bare GitHub repo alongside the F-Droid build of the same project —
             // which is exactly the case it was written for.
+            // Two repositories shipping the same package are forks and both stay; a
+            // repository and a store listing of the same package are one app.
             val duplicate = when {
-                packageKey != null -> !seenPackages.add(packageKey)
+                item.source.isRepoHost && !item.sourceCodeUrl.isNullOrBlank() ->
+                    (packageKey != null && packageKey in seenStorePackages) ||
+                        repoKey(item.sourceCodeUrl) in seenStoreRepos || !seenPackages.add(item.dedupeKey)
+                packageKey != null -> packageKey in seenRepoPackages || !seenStorePackages.add(packageKey)
                 else -> nameKey in seenNames
             }
+            if (!duplicate && packageKey != null && item.source.isRepoHost) seenRepoPackages += packageKey
+            if (!duplicate && !item.source.isRepoHost) repoKey(item.sourceCodeUrl)?.let { seenStoreRepos += it }
             if (duplicate) return@forEach
 
             seenNames += nameKey
             unique += item
         }
 
+        // The repository a link or owner/repo names comes first, whatever its words.
         return unique.asSequence()
-            .map { it to totalScore(it, query) }
+            .map { it to if (target != null && it.isRepo(target)) Int.MAX_VALUE else totalScore(it, text) }
             .filter { it.second > 0 }
             .sortedWith(
                 compareByDescending<Pair<AppItem, Int>> { it.second }
@@ -770,6 +1015,11 @@ class CatalogRepository(
         // Reviewed, packaged, installable, real metadata.
         SourceId.FDroid -> 1.9f
         SourceId.IzzyOnDroid -> 1.75f
+        // The same packaging as F-Droid, published by the project itself.
+        SourceId.Repos -> 1.8f
+        // A chart-driven games catalogue: popular by construction, but nothing
+        // reviewed and nothing installable from TapTap itself.
+        SourceId.TapTap -> 1.2f
 
         SourceId.Flathub -> when {
             item.installs >= 100_000 -> 1.7f
@@ -785,13 +1035,27 @@ class CatalogRepository(
         // almost certainly the thing being searched for.
         SourceId.Aurora -> 1.9f
 
+        // Modified builds. Below the real listing on purpose: a search for "YouTube"
+        // should answer with YouTube and offer the patched one beside it.
+
         // A general store: broad, but user-uploaded and only TRUSTED entries get
         // this far. Ranked below the reviewed FOSS repos and above the raw repo
         // hosts, which is where it belongs on how vetted an entry is.
         SourceId.Aptoide -> 1.6f
 
-        // Scan-only: never appears in a ranked search result list.
-        SourceId.ApkPure -> 1.0f
+        // The publisher's own listing, reviewed by Google before it appears. On
+        // provenance that is the strongest signal any source here offers — an
+        // Instagram from Play is Instagram — so it ranks with the reviewed repos
+        // rather than with the re-upload stores.
+
+        // A general mirror with a file and a signing hash on every result: the same
+        // standing as Aptoide.
+        SourceId.ApkPure -> 1.55f
+
+        // Found here but installed from elsewhere. Kept just under the stores that
+        // can install directly, so the copy a tap opens is the one with a file.
+        SourceId.Uptodown -> 1.45f
+        SourceId.ApkMirror -> 1.5f
 
         // Reviewed module repositories. Ranked below app sources on purpose: a
         // plain query like "adblock" should answer with apps first and offer the
@@ -831,13 +1095,19 @@ class CatalogRepository(
     private fun sourceRank(id: SourceId): Int = when (id) {
         SourceId.FDroid -> 0
         SourceId.IzzyOnDroid -> 1
+        SourceId.Repos -> 1
+        SourceId.TapTap -> 5
         SourceId.GitHub -> 2
         SourceId.Codeberg -> 3
         SourceId.GitLab -> 4
         // Curated and small: when one of these matches a query it is almost always
         // the thing being looked for, so it outranks the desktop catalogues.
+        // Ahead of the other general stores: when a query matches a Play listing
+        // it is nearly always the app being looked for by name.
         SourceId.Aptoide -> 5
         SourceId.ApkPure -> 5
+        SourceId.ApkMirror -> 6
+        SourceId.Uptodown -> 6
         SourceId.Aurora -> 6
         SourceId.Googlers -> 7
         SourceId.MagiskAlt -> 8
@@ -855,9 +1125,320 @@ class CatalogRepository(
      * release into a concrete APK URL.
      */
     suspend fun resolve(item: AppItem): AppItem {
+        // Release/update actions must not be replaced by an older CDN snapshot.
+        if (item.source.isRepoHost) return sources[item.source]?.resolve(item) ?: item
+        // Signed links expire; bypass CDN and resolve through the in-memory API cache.
+        if(item.source == SourceId.ApkMirror) return sources.getValue(SourceId.ApkMirror).resolve(item)
+        if(item.source == SourceId.ApkPure) return apkPure.resolve(item)
         val enriched = runCatching { cdn.detail(item) }.getOrNull() ?: item
         if (!enriched.needsReleaseLookup && enriched.downloadUrl != null) return enriched
         return runCatching { sources[item.source]?.resolve(enriched) }.getOrNull() ?: enriched
+    }
+
+    /**
+     * One source's own catalogue, for a page dedicated to it.
+     *
+     * Search-only and scan-only sources have none to give and say so by returning
+     * nothing, rather than by throwing at a screen that would then show an error for
+     * a source that is working exactly as intended.
+     */
+    suspend fun catalogFor(id: SourceId): List<AppItem> {
+        if (id.searchOnly || id.scanOnly) return emptyList()
+        return runCatching { sources[id]?.featured().orEmpty() }.getOrDefault(emptyList())
+    }
+
+    /** One source's catalogue in a tab's order, or empty when it has no order of its own. */
+    suspend fun listingFor(
+        id: SourceId,
+        listing: com.vythera.vyxelapps.expressive.data.source.Listing,
+    ): List<AppItem> {
+        if (id.searchOnly || id.scanOnly) return emptyList()
+        return runCatching { sources[id]?.listing(listing).orEmpty() }.getOrDefault(emptyList())
+    }
+
+    /**
+     * The best entry for one package, from whichever source carries it.
+     *
+     * Installed apps, tracked apps and update rows are known only by their package
+     * name, and their pages used to open on a placeholder with no source behind it —
+     * so the install button read "No APK" for an app with a file sitting in three
+     * stores. This finds the real entry.
+     *
+     * Order matters because Android refuses an update signed by a different key. An
+     * app Play installed is almost always the developer's own signature, which Play
+     * and Aptoide both serve; F-Droid re-signs most of what it builds. So the store
+     * that installed the app goes first, and the open indexes lead only when F-Droid
+     * or an unknown installer put the app there. Disabled sources are never asked.
+     */
+    suspend fun findByPackage(
+        packageName: String,
+        enabled: Set<SourceId>,
+        installer: String? = null,
+        /**
+         * The source the reader locked this app to, if any.
+         *
+         * A locked app is only ever looked up in that one source, so neither an
+         * update nor a page ever quietly switches it to another store's build.
+         */
+        locked: SourceId? = null,
+    ): AppItem? {
+        if (packageName.isBlank()) return null
+        if (locked != null) {
+            return runCatching { fromSource(locked, packageName) }
+                .onFailure { android.util.Log.w(TAG, "findByPackage $packageName locked to $locked: ${it.message}") }
+                .getOrNull()
+        }
+        val fromPlay = installer == "com.android.vending" ||
+            installer == "com.aurora.store" ||
+            installer == "com.google.android.feedback"
+
+        suspend fun openIndexes(): AppItem? {
+            if (SourceId.FDroid !in enabled && SourceId.IzzyOnDroid !in enabled &&
+                SourceId.Repos !in enabled
+            ) return null
+            return runCatching { androidCatalog() }.getOrDefault(emptyList())
+                .firstOrNull {
+                    it.packageName.equals(packageName, ignoreCase = true) &&
+                        it.source in enabled
+                }
+        }
+        suspend fun aptoideBuild(): AppItem? =
+            if (SourceId.Aptoide in enabled) aptoide.byPackage(packageName) else null
+        suspend fun apkPureBuild(): AppItem? =
+            if (SourceId.ApkPure in enabled) apkPure.byPackage(packageName) else null
+        // 0 = the open indexes, 1 = Aptoide, 2 = APKPure. The two general mirrors
+        // carry the developer's own signature, so they lead for an app Play or Aurora
+        // installed and follow the open indexes for anything else.
+        val order = if (fromPlay) listOf(1, 2, 0) else listOf(0, 1, 2)
+        var readable: AppItem? = null
+        for (step in order) {
+            val found = runCatching {
+                when (step) {
+                    0 -> openIndexes()
+                    1 -> aptoideBuild()
+                    else -> apkPureBuild()
+                }
+            }.onFailure { android.util.Log.w(TAG, "findByPackage $packageName step $step: ${it.message}") }
+                .getOrNull()
+            android.util.Log.i(
+                TAG,
+                "findByPackage $packageName step $step -> " +
+                    (found?.let { "${it.source} file=${it.downloadUrl != null}" } ?: "none"),
+            )
+            if (found == null) continue
+            if (found.downloadUrl != null) return found
+            if (readable == null) readable = found
+        }
+        return readable
+    }
+
+    /**
+     * One package as one particular source carries it, or null.
+     *
+     * Asked only of sources that can be queried by package cheaply — a local index,
+     * one API call — never of a whole search.
+     */
+    suspend fun fromSource(id: SourceId, packageName: String): AppItem? = when (id) {
+        SourceId.FDroid, SourceId.IzzyOnDroid, SourceId.Repos ->
+            runCatching { cachedIndex(id) }.getOrDefault(emptyList())
+                .firstOrNull { it.packageName.equals(packageName, ignoreCase = true) }
+        SourceId.Aptoide -> aptoide.byPackage(packageName)
+        SourceId.ApkPure -> apkPure.byPackage(packageName)
+        else -> withContext(Dispatchers.IO) {
+            offline.byPackage(packageName, setOf(id)).firstOrNull()
+        }?.let { runCatching { resolve(it) }.getOrDefault(it) }
+    }
+
+    /** One F-Droid-protocol source's own index, unmerged. */
+    private suspend fun cachedIndex(id: SourceId): List<AppItem> = when (id) {
+        SourceId.FDroid -> fdroid.catalog()
+        SourceId.IzzyOnDroid -> izzy.catalog()
+        SourceId.Repos -> devRepos.catalog()
+        else -> emptyList()
+    }
+
+    /**
+     * Every source that carries this package, one entry each.
+     *
+     * Backs the "Available from" list on an app page, and with it the source lock.
+     * Only cheap lookups are made: the three local indexes, the offline copy and the
+     * in-memory CDN index cost nothing, and Aptoide and APKPure are one request each.
+     */
+    suspend fun alternatives(item: AppItem, enabled: Set<SourceId>): List<AppItem> = supervisorScope {
+        val pkg = item.packageName?.takeIf { it.isNotBlank() && '.' in it }
+            ?: return@supervisorScope listOf(item)
+        val local = async(Dispatchers.IO) {
+            val indexes = listOf(SourceId.FDroid, SourceId.IzzyOnDroid, SourceId.Repos)
+                .filter { it in enabled }
+                .flatMap { id ->
+                    runCatching { cachedIndex(id) }.getOrDefault(emptyList())
+                        .filter { it.packageName.equals(pkg, ignoreCase = true) }
+                }
+            val saved = runCatching { offline.byPackage(pkg, enabled) }.getOrDefault(emptyList())
+            val warm = warmIndex.filter { it.source in enabled && it.packageName.equals(pkg, ignoreCase = true) }
+            indexes + saved + warm
+        }
+        val fromAptoide = async {
+            if (SourceId.Aptoide in enabled) runCatching { aptoide.byPackage(pkg) }.getOrNull() else null
+        }
+        val fromApkPure = async {
+            if (SourceId.ApkPure in enabled) runCatching { apkPure.byPackage(pkg) }.getOrNull() else null
+        }
+        (listOf(item) + local.await() + listOfNotNull(fromAptoide.await(), fromApkPure.await()))
+            .filter { it.platform == Platform.Android }
+            // One row per source. Within a source the entry with a file wins.
+            .groupBy { it.source }
+            .map { (_, copies) ->
+                copies.maxBy { (if (it.downloadUrl != null) 2 else 0) + (if (it.version != null) 1 else 0) }
+            }
+            .sortedBy { sourceRank(it.source) }
+    }
+
+    // ---------------------------------------------------------- offline catalogue
+
+    /** The on-device copy of every source's listing. See [OfflineCatalog]. */
+    val offline: OfflineCatalog = OfflineCatalog.get(context)
+
+    /** Whether the offline copy is read and written at all; mirrors the setting. */
+    @Volatile
+    var offlineEnabled: Boolean = true
+
+    /** How one sync went, source by source. */
+    data class SyncReport(
+        val synced: Map<SourceId, OfflineCatalog.Delta>,
+        val skipped: Map<SourceId, String>,
+        val trimmed: Int,
+        val bytes: Long,
+    ) {
+        val changedRows: Int get() = synced.values.sumOf { it.touched }
+    }
+
+    /**
+     * Refreshes the offline copy.
+     *
+     * Light by design, because it runs unattended:
+     *  - A source synced within [SYNC_FRESH_MS] is skipped unless [force] is set, so a
+     *    daily job that runs twice, or a manual sync after a scheduled one, costs
+     *    nothing.
+     *  - Rows are diffed by hash, so an unchanged catalogue writes nothing.
+     *  - The F-Droid-style indexes are read through their own cached copies, which
+     *    re-download only once stale, and the CDN index is one request for the
+     *    GitHub, GitLab, Codeberg, Flathub and WinGet rows together.
+     *  - Sources that spend GitHub API quota are asked only when the quota can take
+     *    it. `/rate_limit` is free to call, so this is checked before anything is
+     *    spent, and a low quota defers those sources to the next run rather than
+     *    leaving the user rate-limited when they next open the app.
+     *  - Sources that crawl dozens of pages (the module orgs) and those with no
+     *    listing (search-only, scan-only) are never synced.
+     */
+    suspend fun syncOffline(
+        enabled: Set<SourceId>,
+        force: Boolean,
+        limitMb: Int,
+        onProgress: (String) -> Unit = {},
+    ): SyncReport = supervisorScope {
+        val synced = java.util.concurrent.ConcurrentHashMap<SourceId, OfflineCatalog.Delta>()
+        val skipped = java.util.concurrent.ConcurrentHashMap<SourceId, String>()
+        val now = System.currentTimeMillis()
+
+        val targets = enabled.filterNot { it.searchOnly || it.scanOnly || it.heavyCrawl }
+            .filter { force || now - offline.syncedAt(it) > SYNC_FRESH_MS }
+        enabled.filter { it.searchOnly || it.scanOnly || it.heavyCrawl }
+            .forEach { skipped[it] = "No listing to keep" }
+        enabled.filterNot { it in targets || skipped.containsKey(it) }
+            .forEach { skipped[it] = "Already up to date" }
+        if (targets.isEmpty()) {
+            return@supervisorScope SyncReport(synced, skipped, 0, offline.sizeBytes())
+        }
+
+        onProgress("Reading the CDN index")
+        val cdnRows: Map<SourceId, List<AppItem>> =
+            runCatching { cdn.byOriginalSource() }.getOrDefault(emptyMap())
+
+        val githubBound = targets.filter { it in GITHUB_BOUND }
+        val quotaLeft = if (githubBound.isNotEmpty()) githubQuotaLeft() else null
+        val githubAllowed = quotaLeft == null || quotaLeft >= GITHUB_RESERVE
+
+        val gate = kotlinx.coroutines.sync.Semaphore(3)
+        targets.map { id ->
+            async {
+                gate.withPermit {
+                    onProgress(id.fullName)
+                    val fromCdn = cdnRows[id].orEmpty()
+                    val live: Result<List<AppItem>> = when {
+                        id in GITHUB_BOUND && !githubAllowed ->
+                            Result.failure(IllegalStateException("GitHub quota low"))
+                        id == SourceId.FDroid -> runCatching { fdroid.catalog() }
+                        id == SourceId.IzzyOnDroid -> runCatching { izzy.catalog() }
+                        id == SourceId.Repos -> runCatching { devRepos.catalog() }
+                        else -> runCatching { sources[id]?.featured().orEmpty() }
+                    }
+                    val rows = (live.getOrDefault(emptyList()) + fromCdn).distinctBy { it.id }
+                    when {
+                        live.isSuccess || fromCdn.isNotEmpty() -> {
+                            // Only a successful live answer is the whole listing; the
+                            // CDN alone is a snapshot, so it adds without pruning.
+                            val delta = runCatching {
+                                offline.write(id, rows, complete = live.isSuccess)
+                            }.getOrNull()
+                            if (delta != null) synced[id] = delta
+                            if (live.isFailure) {
+                                offline.note(id, live.exceptionOrNull().offlineNote())
+                            }
+                        }
+                        else -> {
+                            val why = live.exceptionOrNull().offlineNote()
+                            skipped[id] = why
+                            runCatching { offline.note(id, why) }
+                        }
+                    }
+                }
+            }
+        }.awaitAll()
+
+        onProgress("Tidying up")
+        val trimmed = runCatching { offline.trimTo(limitMb * 1024L * 1024L) }.getOrDefault(0)
+        SyncReport(synced, skipped, trimmed, offline.sizeBytes())
+    }
+
+    /**
+     * Core requests left this hour, or null when it could not be read.
+     *
+     * Null proceeds: a failed check is far more often no network than an exhausted
+     * quota, and the sources themselves fail cleanly either way.
+     */
+    private suspend fun githubQuotaLeft(): Int? = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = com.vythera.vyxelapps.api.GitHubToken.effective(githubToken)
+            val headers = if (token.isNotBlank()) mapOf("Authorization" to "Bearer $token") else emptyMap()
+            val body = Net.getString("https://api.github.com/rate_limit", headers, retries = 1)
+            Net.json.parseToJsonElement(body).jsonObject["resources"]?.jsonObject
+                ?.get("core")?.jsonObject?.get("remaining")?.jsonPrimitive?.intOrNull
+        }.getOrNull()
+    }
+
+    private fun Throwable?.offlineNote(): String = when {
+        this?.message == "GitHub quota low" -> "Waiting for GitHub quota"
+        this == null -> "Nothing returned"
+        else -> friendlyMessage()
+    }
+
+    /**
+     * The full entry behind an offline row.
+     *
+     * Saved rows carry no description or screenshots. For the index-backed sources
+     * the full entry is in the local index file already, so the page gets it back
+     * without a request; everything else fills in through [resolve] as usual.
+     */
+    suspend fun hydrate(item: AppItem): AppItem {
+        if (item.description.isNotBlank()) return item
+        val index: List<AppItem> = when (item.source) {
+            SourceId.FDroid -> runCatching { fdroid.catalog() }.getOrDefault(emptyList())
+            SourceId.IzzyOnDroid -> runCatching { izzy.catalog() }.getOrDefault(emptyList())
+            SourceId.Repos -> runCatching { devRepos.catalog() }.getOrDefault(emptyList())
+            else -> return item
+        }
+        return index.firstOrNull { it.id == item.id } ?: item
     }
 
     /** Forces a re-sync of the F-Droid-protocol indexes. */
@@ -865,43 +1446,9 @@ class CatalogRepository(
         listOf(
             async { runCatching { fdroid.catalog(forceRefresh = true) } },
             async { runCatching { izzy.catalog(forceRefresh = true) } },
+            async { runCatching { devRepos.catalog(forceRefresh = true) } },
         ).forEach { it.await() }
     }
-
-    /**
-     * Searches only the sources Classic's engine has never heard of.
-     *
-     * The Expressive search tab renders *Classic's* results — one engine, so both
-     * shells answer a query identically. That was fine while every source existed on
-     * both sides, and stopped being fine the moment Vyxel grew sources Classic has no
-     * enum value for: Aptoide, Aurora and the module repos were searchable in theory
-     * and invisible in practice, which is why "instagram" returned GitHub repos about
-     * Instagram and not Instagram.
-     *
-     * Rather than teach Classic about them or run the whole Expressive engine in
-     * parallel and search F-Droid twice, this covers exactly the gap. Results are
-     * merged into Classic's by the shell.
-     */
-    suspend fun searchExtras(query: String, enabled: Set<SourceId>): List<AppItem> =
-        supervisorScope {
-            EXPRESSIVE_ONLY
-                .filter { it in enabled && !it.heavyCrawl }
-                .map { id ->
-                    async {
-                        runCatching {
-                            withTimeout(SEARCH_TIMEOUT_MS) {
-                                sources[id]?.search(query).orEmpty()
-                            }
-                        }.getOrElse { error ->
-                            if (error !is CancellationException) {
-                                android.util.Log.w(TAG, "${id.name} search failed: ${error.message}")
-                            }
-                            emptyList()
-                        }
-                    }
-                }
-                .flatMap { it.await() }
-        }
 
     /**
      * Every root module both repositories carry, merged.
@@ -942,7 +1489,8 @@ class CatalogRepository(
     suspend fun androidCatalog(): List<AppItem> = supervisorScope {
         val a = async { runCatching { fdroid.catalog() }.getOrDefault(emptyList()) }
         val b = async { runCatching { izzy.catalog() }.getOrDefault(emptyList()) }
-        (a.await() + b.await()).distinctBy { it.dedupeKey }
+        val c = async { runCatching { devRepos.catalog() }.getOrDefault(emptyList()) }
+        (a.await() + b.await() + c.await()).distinctBy { it.dedupeKey }
     }
 }
 

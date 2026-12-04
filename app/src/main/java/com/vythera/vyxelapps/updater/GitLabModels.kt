@@ -19,3 +19,4 @@ data class GitLabRelease(
     val assets: GitLabAssets,
     val author: GitLabAuthor = GitLabAuthor()
 )
+data class GitLabProject(val id: Long = 0L)

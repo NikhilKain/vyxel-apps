@@ -25,13 +25,17 @@ class FdroidScanRepository(
             .filter { filterSignature(apps.getApp(it.packageName)!!, it) }
             .mapNotNull { app ->
                 val pkgs = data.packages[app.packageName]
-                if (pkgs.isNullOrEmpty()) null
-                else FdroidUpdate(pkgs[0], app)
+                compatibleFdroidPackage(pkgs.orEmpty(),api,arch)?.let {FdroidUpdate(it,app)}
             }
             .filter { it.apk.minSdkVersion <= api }
             .filter { filterArch(it) }
             .map { update ->
-                val hasUpdate = update.apk.versionCode > apps.getVersionCode(update.app.packageName)
+                // Same name guard as the catalogue matcher: an app installed from
+                // Play is numbered differently from its F-Droid build, and the code
+                // alone offered the release already on the phone as an update.
+                val installed = apps.getApp(update.app.packageName)
+                val hasUpdate = update.apk.versionCode > (installed?.versionCode ?: 0L) &&
+                    !com.vythera.vyxelapps.isNotNewerVersion(update.apk.versionName, installed?.version)
                 update.toAppScanResult(apps.getApp(update.app.packageName), source, url, hasUpdate)
             }
             .toList()
@@ -42,7 +46,7 @@ class FdroidScanRepository(
     }
 
     @Suppress("UNUSED_PARAMETER")
-    private fun filterSignature(installed: ScannedApp, update: FdroidApp) = true
+    private fun filterSignature(installed: ScannedApp, update: FdroidApp) = matchesFdroidSigner(installed.signatureSha256,update.allowedAPKSigningKeys)
 
     private fun filterArch(update: FdroidUpdate) = when {
         update.apk.nativecode.isEmpty()                     -> true

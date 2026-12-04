@@ -1,4 +1,6 @@
-﻿package com.vythera.vyxelapps.expressive.ui.components
+package com.vythera.vyxelapps.expressive.ui.components
+
+import com.vythera.vyxelapps.expressive.ui.theme.glassSurface
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -42,12 +44,16 @@ val SourceId.brandColor: Color
         SourceId.GitLab -> SourceColors.GitLab
         SourceId.FDroid -> SourceColors.FDroid
         SourceId.IzzyOnDroid -> SourceColors.IzzyOnDroid
+        SourceId.Repos -> SourceColors.Repos
+        SourceId.TapTap -> SourceColors.TapTap
         SourceId.Codeberg -> SourceColors.Codeberg
         SourceId.Flathub -> SourceColors.Flathub
         SourceId.WinGet -> SourceColors.WinGet
         SourceId.Aurora -> SourceColors.Aurora
         SourceId.Aptoide -> SourceColors.Aptoide
         SourceId.ApkPure -> SourceColors.ApkPure
+        SourceId.Uptodown -> SourceColors.Uptodown
+        SourceId.ApkMirror -> SourceColors.ApkMirror
         SourceId.MagiskAlt -> SourceColors.MagiskAlt
         SourceId.Googlers -> SourceColors.Googlers
         SourceId.XposedRepo -> SourceColors.MagiskAlt
@@ -74,7 +80,7 @@ fun SourceBadge(
     Row(
         modifier = modifier
             .clip(VyxelShapeTokens.Chip)
-            .background(color.copy(alpha = 0.16f))
+            .glassSurface(color.copy(alpha = 0.16f), VyxelShapeTokens.Chip)
             .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 3.dp else 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -89,6 +95,12 @@ fun SourceBadge(
             text = source.displayName,
             style = VyxelTextStyles.Overline,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f),
+            // One line, always. A two-word source name ("Play Store", "Root
+            // Modules") used to wrap inside the badge on a narrow rail card, which
+            // read as the label sitting half at the top of the row and half at the
+            // bottom. It ellipsises instead, and the size beside it stays put.
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
     }
 }
@@ -126,7 +138,7 @@ fun SourceFilterChip(
     Row(
         modifier = modifier
             .clip(VyxelShapeTokens.Chip)
-            .background(container)
+            .glassSurface(container, VyxelShapeTokens.Chip)
             .border(BorderStroke(1.dp, borderColor), VyxelShapeTokens.Chip)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 9.dp),

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Admin check-in endpoint (Cloudflare Worker in admin/), e.g. https://your-admin-worker.example.workers.dev
+         Leave empty to disable device registration and the remote switch. -->
+    <string name="admin_endpoint" translatable="false"></string>
+    <!-- Hours an approved device may run without reaching the admin server. -->
+    <integer name="admin_grace_hours">72</integer>
+    <!-- Help assistant (Cloudflare Worker in assistant/). Leave empty to hide the Help chat. -->
+    <string name="assistant_endpoint" translatable="false"></string>
+</resources>

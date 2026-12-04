@@ -17,7 +17,6 @@ val VyxelViolet30 = Color(0xFF4B1FC0)
 val VyxelViolet40 = Color(0xFF6242E0)
 val VyxelViolet80 = Color(0xFFCBBEFF)
 val VyxelViolet90 = Color(0xFFE7DEFF)
-val VyxelViolet100 = Color(0xFFFFFFFF)
 
 // Secondary — teal
 val VyxelTeal10 = Color(0xFF00201F)
@@ -40,9 +39,7 @@ val VyxelNeutral6 = Color(0xFF101116)
 val VyxelNeutral10 = Color(0xFF16171D)
 val VyxelNeutral12 = Color(0xFF1B1C22)
 val VyxelNeutral17 = Color(0xFF22232A)
-val VyxelNeutral20 = Color(0xFF2B2C33)
 val VyxelNeutral22 = Color(0xFF2F3037)
-val VyxelNeutral24 = Color(0xFF34353C)
 val VyxelNeutral90 = Color(0xFFE4E1E9)
 val VyxelNeutral95 = Color(0xFFF2EFF7)
 val VyxelNeutral98 = Color(0xFFFDFAFF)
@@ -164,11 +161,24 @@ object SourceColors {
     /** APKPure green. */
     val ApkPure = Color(0xFF3DDC84)
 
+    /** Uptodown blue. */
+    val Uptodown = Color(0xFF00A3E0)
+
+    /** APKMirror orange-red. */
+    val ApkMirror = Color(0xFFE5532D)
+
     /** Aptoide orange. */
     val Aptoide = Color(0xFFF57C00)
 
     /** Aurora's own aurora-green. */
     val Aurora = Color(0xFF32C48D)
+
+
+    /** The developer repos: F-Droid's blue, shifted toward teal to tell them apart. */
+    val Repos = Color(0xFF26A69A)
+
+    /** TapTap's own cyan-green. */
+    val TapTap = Color(0xFF15C5CE)
 
     // Modules read as one family on screen, so both repos share a hue and are told
     // apart by the badge text rather than by colour.

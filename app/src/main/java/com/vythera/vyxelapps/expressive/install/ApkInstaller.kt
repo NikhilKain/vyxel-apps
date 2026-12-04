@@ -5,9 +5,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
+import com.vythera.vyxelapps.installer.ApkVerifier
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.zip.ZipException
+import java.util.zip.ZipFile
 
 /**
  * Installs a downloaded APK through [PackageInstaller].
@@ -59,6 +64,24 @@ class ApkInstaller(private val context: Context) {
             }
         }
 
+    /**
+     * Installs an app that arrived as a base APK plus its splits.
+     *
+     * Play delivers most modern apps this way, as separate downloads rather than as
+     * one archive, so they reach the session installer here instead of through the
+     * XAPK unpacking in [install]. A single file is handed to the ordinary path —
+     * that keeps the Shizuku route available for the common case, which the bundle
+     * session cannot use.
+     */
+    suspend fun installAll(apks: List<File>, appId: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            when {
+                apks.isEmpty() -> Result.failure(IllegalArgumentException("Nothing to install"))
+                apks.size == 1 -> install(apks.first(), appId)
+                else -> runCatching { installBundle(apks, appId); Unit }
+            }
+        }
+
     suspend fun install(apk: File, appId: String): Result<Unit> = withContext(Dispatchers.IO) {
         // An XAPK is a zip of split APKs, not an APK.
         //
@@ -67,12 +90,13 @@ class ApkInstaller(private val context: Context) {
         // error that reads like a corrupt download, so bundles take a session that
         // writes every split instead. Detected by content rather than by file name,
         // because mirrors are inconsistent about the extension.
-        val splits = runCatching { extractSplits(apk) }.getOrNull()
-        if (!splits.isNullOrEmpty()) {
-            return@withContext installBundle(splits, appId).also {
-                // The extracted copies are only needed for the length of the session.
-                splits.forEach { split -> runCatching { split.delete() } }
-            }
+        val bundleEntries = try {
+            inspectPackageArchive(apk)
+        } catch (error: java.io.IOException) {
+            return@withContext Result.failure(error)
+        }
+        if (bundleEntries.isNotEmpty()) {
+            return@withContext runCatching { withPackageFiles(apk, bundleEntries) { installBundle(it, appId) } }
         }
 
         if (installViaShizuku(apk)) {
@@ -123,53 +147,59 @@ class ApkInstaller(private val context: Context) {
         }
     }
 
-    /**
-     * Unpacks the APKs out of an XAPK/APKS bundle, or null when [file] is a plain APK.
-     *
-     * An APK is itself a zip, so "is it a zip" is not the question — the question is
-     * whether it *contains* APKs. A plain APK contains classes.dex and res/, never a
-     * nested `.apk`, so the presence of one is an unambiguous signal.
-     *
-     * Only the APK entries are extracted. XAPKs also carry `manifest.json`, icons and
-     * sometimes OBB data; OBB files need to land in Android/obb and are deliberately
-     * out of scope here rather than silently dropped in the wrong place — an app that
-     * needs one will say so on first launch.
-     */
-    private fun extractSplits(file: File): List<File>? {
-        val entries = java.util.zip.ZipFile(file).use { zip ->
-            // Cheap rejection first.
-            //
-            // A plain APK always has AndroidManifest.xml at its root and a bundle
-            // never does, so one hash lookup answers the question for the common
-            // case. Walking the central directory of every APK before every install
-            // — tens of thousands of entries on a large app — cost real time to
-            // conclude "this is an APK", which it almost always is.
-            if (zip.getEntry("AndroidManifest.xml") != null) return null
-
-            zip.entries().asSequence()
-                .filter { !it.isDirectory && it.name.endsWith(".apk", ignoreCase = true) }
-                .map { it.name }
-                .toList()
-        }
-        if (entries.isEmpty()) return null
-
-        val outDir = File(context.cacheDir, "splits/${file.nameWithoutExtension}").apply {
-            deleteRecursively()
-            mkdirs()
-        }
-        return java.util.zip.ZipFile(file).use { zip ->
-            entries.map { name ->
-                // Flattened: a zip entry can carry a path, and joining it onto a
-                // directory unchecked is how an archive escapes the directory it is
-                // supposed to unpack into.
-                val target = File(outDir, name.substringAfterLast('/'))
-                zip.getInputStream(zip.getEntry(name)).use { input ->
-                    target.outputStream().use { output -> input.copyTo(output, COPY_BUFFER) }
+    private suspend fun withPackageFiles(
+        apk: File,
+        entries: List<String>,
+        use: suspend (List<File>) -> Unit,
+    ) {
+        if (entries.isEmpty()) return use(listOf(apk))
+        val splits = mutableListOf<File>()
+        try {
+            ZipFile(apk).use { zip ->
+                for (name in entries) {
+                    currentCoroutineContext().ensureActive()
+                    val target = File.createTempFile("vyxel-split-", ".apk", context.cacheDir)
+                    splits.add(target)
+                    zip.getInputStream(zip.getEntry(name)).use { input ->
+                        target.outputStream().use { output -> input.copyTo(output, COPY_BUFFER) }
+                    }
+                    if (inspectPackageArchive(target).isNotEmpty()) throw ZipException("Invalid APK inside the app bundle")
                 }
-                target
             }
+            use(splits)
+        } finally {
+            splits.forEach { it.delete() }
         }
     }
+
+    internal fun hasPendingUpdate(packageName: String): Boolean =
+        context.packageManager.packageInstaller.mySessions.any { it.appPackageName == packageName }
+
+    /** Recheck the installed APK and current preferences after Android has the staged files. */
+    internal suspend fun installAutomaticUpdate(
+        apk: File,
+        packageName: String,
+        appName: String,
+        stillAllowed: suspend (version: String?) -> Boolean,
+    ): Boolean = withContext(Dispatchers.IO) {
+        var submitted = false
+        withPackageFiles(apk, inspectPackageArchive(apk)) { apks ->
+            val base = apks.firstOrNull { ApkVerifier.newerSignedArchive(context, it, packageName) != null }
+                ?: return@withPackageFiles
+            val beforeCommit: suspend () -> Boolean = {
+                ApkVerifier.newerSignedArchive(context, base, packageName)?.let { stillAllowed(it.versionName) } == true
+            }
+            if (!beforeCommit() || hasPendingUpdate(packageName)) return@withPackageFiles
+            submitted = installBundle(apks, "auto:$packageName", AutomaticInstall(packageName, appName, beforeCommit))
+        }
+        submitted
+    }
+
+    private data class AutomaticInstall(
+        val packageName: String,
+        val appName: String,
+        val beforeCommit: suspend () -> Boolean,
+    )
 
     /**
      * Installs a set of split APKs as one app, through a single session.
@@ -180,14 +210,20 @@ class ApkInstaller(private val context: Context) {
      * `pm install -S` path takes exactly one APK, and the multi-stage
      * create/write/commit dance is not worth carrying a second implementation of.
      */
-    private fun installBundle(splits: List<File>, appId: String): Result<Unit> = runCatching {
+    private suspend fun installBundle(
+        splits: List<File>,
+        appId: String,
+        automatic: AutomaticInstall? = null,
+    ): Boolean {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(
             PackageInstaller.SessionParams.MODE_FULL_INSTALL
         ).apply {
             setSize(splits.sumOf { it.length() })
+            automatic?.let { setAppPackageName(it.packageName) }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_UNSPECIFIED)
+                setRequireUserAction(if (automatic == null) PackageInstaller.SessionParams.USER_ACTION_UNSPECIFIED
+                    else PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 setInstallReason(android.content.pm.PackageManager.INSTALL_REASON_USER)
@@ -195,26 +231,37 @@ class ApkInstaller(private val context: Context) {
         }
 
         val sessionId = installer.createSession(params)
-        installer.openSession(sessionId).use { session ->
-            splits.forEachIndexed { index, split ->
-                session.openWrite("split$index", 0, split.length()).use { output ->
-                    split.inputStream().use { input -> input.copyTo(output, COPY_BUFFER) }
-                    session.fsync(output)
+        var committed = false
+        try {
+            installer.openSession(sessionId).use { session ->
+                splits.forEachIndexed { index, split ->
+                    currentCoroutineContext().ensureActive()
+                    session.openWrite("split$index.apk", 0, split.length()).use { output ->
+                        split.inputStream().use { input -> input.copyTo(output, COPY_BUFFER) }
+                        session.fsync(output)
+                    }
                 }
+                val intent = Intent(context, InstallResultReceiver::class.java).apply {
+                    action = InstallResultReceiver.ACTION_INSTALL_RESULT
+                    putExtra(InstallResultReceiver.EXTRA_APP_ID, appId)
+                    automatic?.let {
+                        putExtra(InstallResultReceiver.EXTRA_AUTO_PACKAGE, it.packageName)
+                        putExtra(InstallResultReceiver.EXTRA_AUTO_LABEL, it.appName)
+                        putExtra(InstallResultReceiver.EXTRA_AUTO_SESSION, sessionId)
+                    }
+                }
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+                val pending = PendingIntent.getBroadcast(context, sessionId, intent, flags)
+                if (automatic != null && !automatic.beforeCommit()) return false
+                currentCoroutineContext().ensureActive()
+                session.commit(pending.intentSender)
+                committed = true
             }
-
-            val intent = Intent(context, InstallResultReceiver::class.java).apply {
-                action = InstallResultReceiver.ACTION_INSTALL_RESULT
-                putExtra(InstallResultReceiver.EXTRA_APP_ID, appId)
-            }
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    PendingIntent.FLAG_MUTABLE
-                } else 0
-
-            val pending = PendingIntent.getBroadcast(context, sessionId, intent, flags)
-            session.commit(pending.intentSender)
+        } finally {
+            if (!committed) runCatching { installer.abandonSession(sessionId) }
         }
+        return true
     }
 
     /**

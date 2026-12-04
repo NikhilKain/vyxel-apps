@@ -42,7 +42,7 @@ class GitLabScanRepository(private val service: GitLabScanService) {
                 newVersion     = release.tag_name,
                 source         = GitLabUpdaterSource,
                 iconUrl        = release.author.avatar_url,
-                link           = ScanLink.Url(getApkUrl(release)),
+                link           = getApkUrl(user, repo, release).let { if (it.isBlank()) ScanLink.Empty else ScanLink.Url(it) },
                 whatsNew       = release.description
             )))
         } else {
@@ -53,9 +53,21 @@ class GitLabScanRepository(private val service: GitLabScanService) {
         Log.e("GitLabScanRepository", "Error fetching releases for $packageName.", it)
     }
 
-    private fun getApkUrl(release: GitLabRelease): String {
+    private suspend fun getApkUrl(user: String, repo: String, release: GitLabRelease): String {
         release.assets.sources.find { it.url.endsWith(".apk", true) }?.let { return it.url }
         release.assets.links.find  { it.url.endsWith(".apk", true) }?.let { return it.url }
-        return ""
+        // Some projects (Aurora Store among them) attach their APKs only as uploads
+        // linked from the release notes. Those links are relative, and GitLab now
+        // serves them under the project's numeric id; the old /user/repo/uploads/
+        // address answers 404. Without this the update had no file at all, and
+        // "Update all" failed on it straight away.
+        val uploads = Regex("""\]\((/uploads/[^)\s]+?\.apk)\)""", RegexOption.IGNORE_CASE)
+            .findAll(release.description).map { it.groupValues[1] }.toList()
+        if (uploads.isEmpty()) return ""
+        // Builds for other stores or devices (hw, preload, debug…) are skipped in favour of the plain one.
+        val variant = Regex("""(?i)[-_.](hw|huawei|preload|debug|nightly|beta|alpha)[-_.]""")
+        val path = uploads.firstOrNull { !variant.containsMatchIn(it.substringAfterLast('/')) } ?: uploads.first()
+        val id = runCatching { service.getProject(user, repo).id }.getOrDefault(0L)
+        return if (id > 0) "https://gitlab.com/-/project/$id$path" else ""
     }
 }

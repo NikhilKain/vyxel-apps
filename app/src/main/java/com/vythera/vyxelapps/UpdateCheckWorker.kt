@@ -7,68 +7,86 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
+import com.vythera.vyxelapps.updater.catalogSource
+import com.vythera.vyxelapps.updater.AutomaticUpdates
 
 class UpdateCheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
 
     override suspend fun doWork(): Result {
-        val prefs   = PreferencesManager(applicationContext)
-        val history = prefs.loadInstallHistory().distinctBy { it.repoId }
-        val ignored = prefs.loadIgnoredVersions()
-        val token   = prefs.loadSettings().githubToken
-        if (token.isNotEmpty()) RetrofitClient.authToken = token
-
-        // ── Updates for apps the user installed through Vyxel ────────────────
-        val available = mutableListOf<UpdateInfo>()
-        // Every entry this run actually reached the API for, whatever the verdict.
-        // Anything in here has a fresh answer, so a stale saved entry for it is wrong
-        // and must go — see the merge below.
-        val verified = mutableSetOf<Long>()
-        for (entry in history) {
-            try {
-                val release = RetrofitClient.service.getLatestRelease(entry.ownerLogin, entry.repoName)
-                verified += entry.repoId
-                val key = "${entry.repoId}:${release.tag_name}"
-                // Compare versions, not strings.
-                //
-                // This used to be `release.tag_name != entry.tagName`, which flags an
-                // update whenever the two tags merely *differ* — so "v1.0.1" against a
-                // stored "1.0.1" reported an update forever, the notification fired,
-                // and the Updates screen (which does compare properly) then showed
-                // everything as current. Updating didn't help either: the newly stored
-                // tag still didn't match the next tag string byte-for-byte, so it came
-                // straight back. It also reported downgrades as updates.
-                if (isVersionNewerThan(release.tag_name, entry.tagName) && key !in ignored) {
-                    available.add(UpdateInfo(
-                        repoId     = entry.repoId,
-                        repoName   = entry.repoName,
-                        currentTag = entry.tagName,
-                        latestTag  = release.tag_name,
-                        changelog  = release.body ?: ""
-                    ))
-                }
-            } catch (_: Exception) {}
+        val store = com.vythera.vyxelapps.expressive.data.SettingsStore(applicationContext)
+        val scanPreference = store.settings.first().preferredUpdateSource
+        val prefs=PreferencesManager(applicationContext)
+        var results=emptyList<com.vythera.vyxelapps.updater.AppScanResult>()
+        try {
+            com.vythera.vyxelapps.updater.InstalledUpdateScanner.scan(applicationContext).collect {results=it}
+        } catch(error: Exception) {
+            if(error is kotlinx.coroutines.CancellationException) throw error
+            return Result.retry()
         }
-        // Persist so the Updates UI and the home-screen widget show these immediately,
-        // without waiting for the app's own foreground check.
-        //
-        // Entries this run didn't check are kept: the worker only covers GitHub-source
-        // installs, so updates found from other sources must survive. But an entry it
-        // *did* check and found current is dropped, which is what clears the phantom
-        // updates left behind by the old string comparison. Without that, a bad saved
-        // entry fell into the "keep the old one" branch on every run and survived
-        // forever — the notification stopped, but the badge and the list did not.
-        val stale = prefs.loadUpdates().filter { old -> old.repoId !in verified }
-        val merged = available + stale
-        if (merged != prefs.loadUpdates()) prefs.saveUpdates(merged)
-        if (available.isNotEmpty()) {
-            showAppsUpdateNotification(available.map { it.repoName to it.latestTag })
-        }
+        // A preference changed while sources were answering: don't publish a stale winner.
+        if (store.settings.first().preferredUpdateSource != scanPreference) return Result.retry()
+        results = com.vythera.vyxelapps.updater.InstalledUpdateScanner.allowedNow(applicationContext, results)
+        com.vythera.vyxelapps.updater.InstalledUpdateScanner.save(applicationContext,results)
+        val history=prefs.loadInstallHistory().sortedByDescending {it.installedAt}.distinctBy {it.packageName}
+        prefs.saveUpdates(results.filter {it.hasUpdate}.mapNotNull {result ->
+            val entry=history.firstOrNull {it.packageName==result.packageName} ?: return@mapNotNull null
+            UpdateInfo(entry.repoId,entry.repoName,result.currentVersion,result.newVersion,result.whatsNew,ownerLogin=entry.ownerLogin,
+                sourceName=result.source.catalogSource()?.name,packageName=result.packageName)
+        })
+        val available=results.filter {it.hasUpdate}
+        if(available.isNotEmpty()) showAppsUpdateNotification(available.map {it.appName to it.newVersion})
         TodayWidgetProvider.refreshAll(applicationContext)
+        // ── Releases from followed apps, for the Activity tab ─────────────────
+        refreshFollowedApps()
 
         // ── Check for a new Vyxel release itself ─────────────────────────────
         checkVyxelUpdate()
 
+        if (store.settings.first().autoUpdateEnabled && available.isNotEmpty())
+            AutomaticUpdates.apply(applicationContext, store, available, scanPreference)
         return Result.success()
+    }
+
+    /**
+     * Brings the Activity feed up to date, and says so when something new arrived.
+     *
+     * The feed throttles itself and spends no GitHub quota on a release list that has
+     * not changed, so running it on this schedule costs next to nothing.
+     */
+    private suspend fun refreshFollowedApps() {
+        runCatching {
+            val feed = com.vythera.vyxelapps.expressive.data.feed.ActivityFeed.get(applicationContext)
+            if (feed.subscriptions.value.isEmpty()) return
+            val store = com.vythera.vyxelapps.expressive.data.SettingsStore(applicationContext)
+            val repository = com.vythera.vyxelapps.expressive.data.CatalogRepository(applicationContext, store)
+            val added = feed.refresh(repository, force = false)
+            if (added > 0) {
+                val names = feed.entries.value.take(added).map { it.appName }.distinct()
+                showFollowedNotification(added, names)
+            }
+        }
+    }
+
+    private fun showFollowedNotification(count: Int, names: List<String>) {
+        val intent = Intent(applicationContext, MainActivity::class.java)
+        val pi = PendingIntent.getActivity(
+            applicationContext, 2, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val tr = com.vythera.vyxelapps.i18n.translatorFor(
+            PreferencesManager(applicationContext).loadSettings().language
+        )
+        val notif = NotificationCompat.Builder(applicationContext, "vyxel_updates")
+            .setSmallIcon(R.drawable.ic_stat_vyxel)
+            .setContentTitle(String.format(tr("%d new releases from apps you follow"), count))
+            .setContentText(names.take(4).joinToString(", "))
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        val mgr = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        mgr.notify(2026, notif)
     }
 
     private suspend fun checkVyxelUpdate() {
@@ -104,7 +122,7 @@ class UpdateCheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorke
             "\n\nOpen Vyxel and tap Update All."
 
         val notif = NotificationCompat.Builder(applicationContext, "vyxel_updates")
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_vyxel)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
@@ -123,7 +141,7 @@ class UpdateCheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWorke
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notif = NotificationCompat.Builder(applicationContext, "vyxel_updates")
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_vyxel)
             .setContentTitle("Vyxel Apps update available")
             .setContentText("Version $latestVersion is ready — tap to open and update")
             .setStyle(NotificationCompat.BigTextStyle()

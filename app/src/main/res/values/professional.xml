@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="share_unavailable">No app is available for sharing.</string>
+    <string name="downloads_unavailable">Android Downloads could not be opened.</string>
+</resources>

@@ -2,6 +2,7 @@ package com.vythera.vyxelapps.expressive.install
 
 import com.vythera.vyxelapps.expressive.core.net.Net
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -110,13 +111,52 @@ object FastDownloader {
 
         val probe = if (knownSize in 1 until MIN_SEGMENTED_BYTES) null else probeRanges(url)
         if (probe != null && probe.total >= MIN_SEGMENTED_BYTES) {
-            downloadSegmented(probe, target, onProgress)
+            try {
+                downloadSegmented(probe, target, onProgress)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                downloadSingle(url, target, knownSize, onProgress)
+            }
         } else {
             downloadSingle(url, target, knownSize, onProgress)
         }
 
         if (target.length() == 0L) error("Downloaded file was empty")
+        // Everything fetched here is an APK, an XAPK or a module zip, and all of them
+        // start with a zip header. Anything else is a web page the server sent instead
+        // of the file — a bot check, a login wall, an expired link — and installing it
+        // fails later with an error that blames the archive rather than the download.
+        if (!startsLikeZip(target)) {
+            val page = looksLikeWebPage(target)
+            target.delete()
+            throw java.io.IOException(
+                if (page) BLOCKED_MESSAGE
+                else "The download was not an app file. Try again, or pick another source."
+            )
+        }
     }
+
+    /** Shown when a mirror answers with a web page (a bot check, usually) instead of the APK. */
+    const val BLOCKED_MESSAGE =
+        "The download server sent a web page instead of the app — it may be checking for bots. Try again later, or pick another source."
+
+    private fun startsLikeZip(file: File): Boolean = runCatching {
+        file.inputStream().use { input ->
+            val head = ByteArray(4)
+            input.read(head) == 4 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte() &&
+                head[2] == 3.toByte() && head[3] == 4.toByte()
+        }
+    }.getOrDefault(false)
+
+    private fun looksLikeWebPage(file: File): Boolean = runCatching {
+        file.inputStream().use { input ->
+            val head = ByteArray(256)
+            val read = input.read(head).coerceAtLeast(0)
+            val text = String(head, 0, read, Charsets.ISO_8859_1).trimStart().lowercase()
+            text.startsWith("<!doctype") || text.startsWith("<html") || text.startsWith("<?xml") || text.startsWith("{")
+        }
+    }.getOrDefault(false)
 
     /** What a one-byte range request revealed about the server. */
     private data class RangeSupport(
@@ -168,9 +208,14 @@ object FastDownloader {
             )
             .execute()
             .use { response ->
-                if (!response.isSuccessful) error("Server returned ${response.code}")
+                if (response.header("Content-Type")?.startsWith("text/html", ignoreCase = true) == true &&
+                    (response.code == 403 || response.code == 503 || response.isSuccessful)) {
+                    throw java.io.IOException(BLOCKED_MESSAGE)
+                }
+                if (!response.isSuccessful) throw java.io.IOException("The download server returned an error (${response.code}). Try again later.")
                 val body = response.body ?: error("Empty response")
-                val total = body.contentLength().takeIf { it > 0 } ?: knownSize
+                val announced = body.contentLength()
+                val total = announced.takeIf { it > 0 } ?: knownSize
 
                 body.byteStream().use { input ->
                     target.outputStream().use { output ->
@@ -193,6 +238,11 @@ object FastDownloader {
                             } else {
                                 onProgress(written, 0L)
                             }
+                        }
+                        // A dropped connection ends the stream early without an error,
+                        // and the short file then fails as a "corrupt archive".
+                        if (announced > 0 && written != announced) {
+                            throw java.io.IOException("The download stopped early ($written of $announced bytes). Try again.")
                         }
                     }
                 }
@@ -233,8 +283,8 @@ object FastDownloader {
 
                     async(Dispatchers.IO) {
                         Net.openRange(probe.url, first, last).use { response ->
-                            if (response.code != 206) {
-                                error("Server stopped honouring ranges (${response.code})")
+                            if (response.code != 206 || response.header("Content-Range") != "bytes $first-$last/$total") {
+                                error("Server returned a different download range")
                             }
                             val body = response.body ?: error("Empty segment response")
 
@@ -245,6 +295,7 @@ object FastDownloader {
 
                                 while (input.read(buffer).also { read = it } != -1) {
                                     coroutineContext.ensureActive()
+                                    check(offset + read <= last + 1) { "Download segment is too large" }
                                     // One handle, many writers: the seek and the write
                                     // have to be atomic with respect to each other.
                                     synchronized(file) {
@@ -259,6 +310,7 @@ object FastDownloader {
                                         onProgress(done, total)
                                     }
                                 }
+                                check(offset == last + 1) { "Download segment was incomplete" }
                             }
                         }
                     }

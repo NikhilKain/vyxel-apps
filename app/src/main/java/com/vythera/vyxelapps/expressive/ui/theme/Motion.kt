@@ -6,8 +6,36 @@ import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+
+/**
+ * The motion setting (Settings › Look › Motion), readable from anywhere.
+ *
+ * The specs below are plain functions called from all over the UI, so they can't
+ * read a composition local; they read this instead. It is snapshot state, so a
+ * composable that built an animation from it picks up a new setting on its next
+ * recomposition. The store theme keeps it in step with the saved setting.
+ */
+object MotionProfile {
+    var intensity by mutableStateOf(MotionIntensity.Balanced)
+
+    val calm get() = intensity == MotionIntensity.Calm
+    val lively get() = intensity == MotionIntensity.Expressive
+
+    /** Picks the value for the current setting. */
+    fun <T> pick(calm: T, balanced: T, expressive: T): T = when (intensity) {
+        MotionIntensity.Calm -> calm
+        MotionIntensity.Balanced -> balanced
+        MotionIntensity.Expressive -> expressive
+    }
+
+    /** Scales a duration: Calm is quicker, Expressive lingers a little. */
+    fun duration(millis: Int): Int = (millis * pick(0.6f, 1f, 1.15f)).toInt()
+}
 
 /**
  * Motion tokens for the store.
@@ -16,6 +44,9 @@ import androidx.compose.ui.unit.IntSize
  * so a card that is mid-expand can be flung back without the snap you get from a
  * duration-based tween. Tweens are kept only for non-interactive decoration
  * (shimmer, ambient gradients) where a fixed cadence is actually what you want.
+ *
+ * Each spec follows [MotionProfile]: Calm drops every bounce and settles faster,
+ * Expressive overshoots more.
  */
 object VyxelMotion {
 
@@ -35,43 +66,45 @@ object VyxelMotion {
 
     /** Snappy, minimal overshoot — chips, icons, small toggles. */
     fun <T> snappy(): FiniteAnimationSpec<T> = spring(
-        dampingRatio = 0.9f,
-        stiffness = 1400f,
+        dampingRatio = MotionProfile.pick(1f, 0.7f, 0.55f),
+        stiffness = MotionProfile.pick(1400f, 1000f, 800f),
     )
 
-    /** The default for cards and containers: a touch of bounce, settles quickly. */
+    /** The default for cards and containers: a visible bounce that settles quickly. */
     fun <T> expressive(): FiniteAnimationSpec<T> = spring(
-        dampingRatio = 0.72f,
-        stiffness = 480f,
+        dampingRatio = MotionProfile.pick(1f, 0.6f, 0.48f),
+        stiffness = MotionProfile.pick(700f, 460f, 380f),
     )
 
     /** Playful overshoot for hero moments — FAB expansion, celebratory states. */
     fun <T> bouncy(): FiniteAnimationSpec<T> = spring(
-        dampingRatio = 0.52f,
-        stiffness = 380f,
+        dampingRatio = MotionProfile.pick(1f, 0.45f, 0.36f),
+        stiffness = MotionProfile.pick(700f, 380f, 320f),
     )
 
     /** Heavy, smooth glide for large surfaces (sheets, full-screen containers). */
     fun <T> smooth(): FiniteAnimationSpec<T> = spring(
         dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = 260f,
+        stiffness = MotionProfile.pick(500f, 260f, 220f),
     )
 
     /** Spatial spring tuned for offsets — avoids visible overshoot on long travel. */
-    val OffsetSpring: FiniteAnimationSpec<IntOffset> = spring(
-        dampingRatio = 0.82f,
-        stiffness = 420f,
-        visibilityThreshold = IntOffset(1, 1),
-    )
+    val OffsetSpring: FiniteAnimationSpec<IntOffset>
+        get() = spring(
+            dampingRatio = MotionProfile.pick(1f, 0.82f, 0.72f),
+            stiffness = MotionProfile.pick(700f, 420f, 380f),
+            visibilityThreshold = IntOffset(1, 1),
+        )
 
     /** Spring for size changes; pairs with `animateContentSize`. */
-    val SizeSpring: FiniteAnimationSpec<IntSize> = spring(
-        dampingRatio = 0.8f,
-        stiffness = 420f,
-        visibilityThreshold = IntSize(1, 1),
-    )
+    val SizeSpring: FiniteAnimationSpec<IntSize>
+        get() = spring(
+            dampingRatio = MotionProfile.pick(1f, 0.8f, 0.7f),
+            stiffness = MotionProfile.pick(700f, 420f, 380f),
+            visibilityThreshold = IntSize(1, 1),
+        )
 
     /** Alpha fades ride a tween — fades read as cleaner without bounce. */
     fun <T> fade(duration: Int = DurationMedium): FiniteAnimationSpec<T> =
-        tween(durationMillis = duration, easing = StandardEasing)
+        tween(durationMillis = MotionProfile.duration(duration), easing = StandardEasing)
 }

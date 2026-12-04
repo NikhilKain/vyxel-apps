@@ -180,18 +180,18 @@ Open the project in Android Studio (JDK 17, compileSdk 37, targetSdk 36, minSdk 
 
 | Key | Purpose | If omitted |
 |---|---|---|
-| `signing.storeFile` / `storePassword` / `keyAlias` / `keyPassword` | Release signing | Unsigned release APK |
-| `gumroad.product.id` | Liquid Glass Pro licence verification | Verification disabled — Pro themes stay locked |
-| `lg.hmac.secret` / `lg.script.url` | Liquid Glass licence signing endpoint | N/A in forks |
+| `signing.storeFile` / `signing.storePassword` / `signing.keyAlias` / `signing.keyPassword` | Release signing | Unsigned release APK |
 
-Everything else — the update scanner, Trust Score, comparison mode, widget and free themes — works fully without any secrets configured.
+Google sign-in with cloud backup, the Help assistant and device check-in talk to the official build's own servers, so they are switched off in source builds. To run your own, put your worker URLs in `app/src/main/res/values/account.xml` and `admin.xml`; each feature stays hidden while its value is empty.
+
+Everything else — the update scanner, automatic updates, Trust Score, comparison mode, widgets and the free theme — works fully without any secrets configured.
 
 </details>
 
 <a id="open-core"></a>
 ## 🧩 Open core
 
-Vyxel Apps is **open core**. Everything that makes it an app store is open source under AGPL-3.0; a small optional visual pack is not.
+Vyxel Apps is **open core**. Everything that makes it an app store is open source under AGPL-3.0; the optional Pro pack is not.
 
 <table>
 <tr>
@@ -201,7 +201,8 @@ Vyxel Apps is **open core**. Everything that makes it an app store is open sourc
 
 - All 14 sources and the search, ranking and merge engine
 - Downloads, signature verification, Shizuku installs
-- Update scanning, rollback and install history
+- Update scanning, automatic updates and install history
+- Vyxel's own in-app updater
 - The Modules screen (Magisk, Zygisk, LSPosed, KernelSU)
 - The Expressive interface
 - Trust Score, comparison, backup/restore
@@ -212,16 +213,18 @@ Vyxel Apps is **open core**. Everything that makes it an app store is open sourc
 
 **💎 Paid build only**
 
-- The four **Liquid Glass Pro** themes and their real-time blur rendering
+- The premium themes: **Liquid Glass** Light and Dark, **Neon Punk**, **Cyberpunk** and **Atelier**
+- Pro tools: smart updates, ready-to-install pre-downloads, permission review, rolling back to a saved version, app lists, the weekly summary and restoring apps
+- The Pro widgets (Library health, Release radar) and widget styles
 - The licence verification and entitlement service
 
 </td>
 </tr>
 </table>
 
-No feature that affects finding, installing, updating or removing an app is behind the paywall. The paid part is cosmetic, and it is what funds the rest.
+Finding, installing, updating and removing apps all work fully in the open core. Pro adds looks and convenience tools on top, and it is what funds the rest.
 
-The open core is this repository. Grab the **Source code** archive attached to any [release](https://github.com/NikhilKain/vyxel-apps/releases), or clone `main`. Source updates land here every few releases, so `main` can be a little behind the newest APK.
+The open core is this repository. Grab the **Source code** archive attached to any [release](https://github.com/NikhilKain/vyxel-apps/releases), or clone `main`. Source updates land here every few releases, so `main` can be a little behind the newest APK. The current source matches **v1.1.9**.
 
 <a id="tech-stack"></a>
 ## 🛠 Tech stack
@@ -233,7 +236,7 @@ The open core is this repository. Grab the **Source code** archive attached to a
 - SQLite with FTS4 — the offline catalogue and its instant search
 - [Shizuku](https://shizuku.rikka.app/) — silent installs without root
 - [AndroidX Security Crypto](https://developer.android.com/jetpack/androidx/releases/security) — encrypted storage for tokens and licence keys
-- [Backdrop](https://github.com/Kyant0/Backdrop) — real-time blur for the Liquid Glass Pro themes
+- [Backdrop](https://github.com/Kyant0/Backdrop) — real-time blur for the glass dock (and the Liquid Glass Pro themes in the official build)
 
 <a id="contributing"></a>
 ## 🤝 Contributing

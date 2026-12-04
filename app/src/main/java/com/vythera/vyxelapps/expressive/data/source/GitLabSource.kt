@@ -24,6 +24,27 @@ class GitLabSource(
     override suspend fun featured(): List<AppItem> =
         query("android", perPage = 40, filterNoise = true, retries = 2)
 
+    /**
+     * Trending is momentum — stars per year since creation — among projects active
+     * in the last two months, so a young project gathering attention climbs past an
+     * old giant. (Ranking that set by raw stars reproduced Featured exactly.)
+     * Recently updated is GitLab's own last-activity order.
+     */
+    override suspend fun listing(order: Listing): List<AppItem> = when (order) {
+        Listing.Featured -> emptyList()
+        Listing.Trending -> momentumOrder(
+            query(
+                "android", perPage = 60, filterNoise = true, retries = 2,
+                ordering = "order_by=star_count&sort=desc" +
+                    "&last_activity_after=${daysAgo(60)}T00:00:00Z",
+            )
+        )
+        Listing.Recent -> query(
+            "android", perPage = 40, filterNoise = true, retries = 2,
+            ordering = "order_by=last_activity_at&sort=desc",
+        )
+    }
+
     override suspend fun search(query: String): List<AppItem> {
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
@@ -35,12 +56,13 @@ class GitLabSource(
         perPage: Int,
         filterNoise: Boolean,
         retries: Int,
+        ordering: String = "order_by=star_count&sort=desc",
     ): List<AppItem> {
         val encoded = java.net.URLEncoder.encode(term, "UTF-8")
         val body = Net.getString(
             // Do NOT add `search_namespaces=true` here: combined with `order_by=
             // star_count` GitLab returns a 500 for every query.
-            "$baseUrl/api/v4/projects?search=$encoded&order_by=star_count&sort=desc" +
+            "$baseUrl/api/v4/projects?search=$encoded&$ordering" +
                 "&per_page=$perPage&archived=false",
             retries = retries,
         )
@@ -113,6 +135,7 @@ class GitLabSource(
             categories = topics.take(6),
             stars = stars,
             updatedAt = lastActivityAt.isoToEpochMillis(),
+            addedAt = createdAt.isoToEpochMillis(),
             sourceCodeUrl = webUrl,
             needsReleaseLookup = true,
         )
@@ -129,6 +152,7 @@ class GitLabSource(
         @SerialName("web_url") val webUrl: String = "",
         @SerialName("avatar_url") val avatarUrl: String? = null,
         @SerialName("last_activity_at") val lastActivityAt: String? = null,
+        @SerialName("created_at") val createdAt: String? = null,
         @SerialName("path_with_namespace") val pathWithNamespace: String = "",
         val topics: List<String> = emptyList(),
     )

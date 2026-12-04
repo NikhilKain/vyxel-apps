@@ -33,7 +33,22 @@ build_debug.log
 _backup_*/
 
 
-# Signing / service credentials — never commit
+# Local recovery snapshot of the retired UI
+/ui-migration-backup/
+
+# Admin worker
+admin/node_modules/
+admin/.wrangler/
+admin/.dev.vars
+
+# Assistant worker
+assistant/node_modules/
+assistant/.wrangler/
+assistant/.dev.vars
+assistant/.private/
+
+# Private config that must never be committed
+google-services.json
 *.jks
 *.keystore
-app/google-services.json
+*.p12

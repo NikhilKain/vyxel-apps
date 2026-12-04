@@ -46,22 +46,10 @@ internal data class ReleaseAsset(val name: String, val url: String, val size: Lo
  * the safe middle ground, and anything obviously not a release build is dropped.
  */
 internal fun pickBestApk(assets: List<ReleaseAsset>): ReleaseAsset? {
-    val apks = assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
-    if (apks.isEmpty()) return null
-    if (apks.size == 1) return apks.first()
-
-    val rejected = Regex("debug|androidTest|unsigned", RegexOption.IGNORE_CASE)
-    val usable = apks.filterNot { rejected.containsMatchIn(it.name) }.ifEmpty { apks }
-
-    val abis = Build.SUPPORTED_ABIS.orEmpty()
-    for (abi in abis) {
-        usable.firstOrNull { it.name.contains(abi, ignoreCase = true) }?.let { return it }
-    }
-    usable.firstOrNull { it.name.contains("universal", ignoreCase = true) }?.let { return it }
-    usable.firstOrNull { it.name.contains("all", ignoreCase = true) }?.let { return it }
-
-    // Largest remaining build is usually the universal one.
-    return usable.maxByOrNull { it.size } ?: usable.first()
+    val selected = com.vythera.vyxelapps.detectBestApk(assets.map {
+        com.vythera.vyxelapps.ReleaseAsset(it.name,it.url,it.size,"application/vnd.android.package-archive")
+    })?.asset ?: return null
+    return assets.firstOrNull { it.url == selected.browser_download_url }
 }
 
 /**
@@ -195,7 +183,9 @@ private fun editBudget(token: String): Int = when {
 /** 3 = strong, 2 = solid, 1 = only via spelling correction, 0 = absent. */
 private fun tokenQuality(doc: SearchDoc, token: String): Int {
     if (doc.nameWords.any { it == token || it.startsWith(token) }) return 3
-    if (doc.haystack.contains(token)) return 2
+    // One or two letters must start a word: "ng" (from "legado_NG") found inside
+    // "reading" and "streaming" let nearly every entry through.
+    if (if (token.length <= 2) doc.haystack.startsWith(token) || doc.haystack.contains(" $token") else doc.haystack.contains(token)) return 2
     val budget = editBudget(token)
     if (budget > 0 && doc.fuzzyWords.any { withinEditDistance(token, it, budget) }) return 1
     return 0

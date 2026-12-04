@@ -146,7 +146,8 @@ fun rememberPressScale(
     val target = if (pressed) 1f - (1f - pressedScale) * scale.coerceIn(0.4f, 1.5f) else 1f
     return androidx.compose.animation.core.animateFloatAsState(
         targetValue = target,
-        animationSpec = VyxelMotion.snappy(),
+        // Stride's press: squashes and springs back with a visible bounce.
+        animationSpec = com.vythera.vyxelapps.expressive.ui.theme.StrideMotion.press(),
         label = "pressScale",
     )
 }
@@ -161,46 +162,6 @@ fun Modifier.pressScale(
         scaleX = scale
         scaleY = scale
     }
-}
-
-/**
- * Fades the top and bottom edges of a scrolling container so content dissolves
- * instead of being clipped hard.
- */
-fun Modifier.fadingEdges(
-    top: Dp = 0.dp,
-    bottom: Dp = 32.dp,
-): Modifier = composed {
-    val density = LocalDensity.current
-    val topPx = with(density) { top.toPx() }
-    val bottomPx = with(density) { bottom.toPx() }
-
-    graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-        .drawWithCache {
-            onDrawWithContent {
-                drawContent()
-                if (topPx > 0f) {
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, Color.Black),
-                            startY = 0f,
-                            endY = topPx,
-                        ),
-                        blendMode = BlendMode.DstIn,
-                    )
-                }
-                if (bottomPx > 0f) {
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(Color.Black, Color.Transparent),
-                            startY = size.height - bottomPx,
-                            endY = size.height,
-                        ),
-                        blendMode = BlendMode.DstIn,
-                    )
-                }
-            }
-        }
 }
 
 /**

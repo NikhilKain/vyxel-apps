@@ -1,4 +1,4 @@
-﻿package com.vythera.vyxelapps.expressive.core.net
+package com.vythera.vyxelapps.expressive.core.net
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
@@ -34,13 +34,31 @@ object Net {
         explicitNulls = false
     }
 
+    /**
+     * The shared on-disk HTTP cache, for the other clients in the app that talk to
+     * GitHub.
+     *
+     * GitHub answers a conditional request that comes back 304 without charging it
+     * to the hourly budget, so a client that remembers ETags can re-check every
+     * installed app's releases as often as it likes. Classic's API client and the
+     * update scanner had no cache at all, which is why a phone with a few dozen
+     * GitHub apps ran out of quota part-way through a check and the rest of the
+     * updates were silently never found.
+     */
+    @Volatile
+    var httpCache: Cache? = null
+        private set
+
     fun init(context: Context) {
         if (client != null) return
         synchronized(this) {
             if (client != null) return
+            NetRoutes.init(context)
             val cacheDir = File(context.cacheDir, "http")
+            val cache = Cache(cacheDir, 60L * 1024 * 1024)
+            httpCache = cache
             client = OkHttpClient.Builder()
-                .cache(Cache(cacheDir, 60L * 1024 * 1024))
+                .cache(cache)
                 .connectTimeout(20, TimeUnit.SECONDS)
                 .readTimeout(60, TimeUnit.SECONDS)
                 .callTimeout(180, TimeUnit.SECONDS)
@@ -48,6 +66,8 @@ object Net {
                 // Network-level, so a response served from the 60 MB disk cache never
                 // republishes its stale rate-limit headers as a fresh reading.
                 .addNetworkInterceptor(com.vythera.vyxelapps.api.GitHubRateLimit.interceptor)
+                // GitHub proxy and F-Droid mirror, when the reader has chosen one.
+                .addInterceptor(NetRoutes.interceptor)
                 .addInterceptor { chain ->
                     // Deliberately does NOT set Accept-Encoding. OkHttp adds gzip
                     // itself and decompresses transparently; setting the header by
@@ -91,11 +111,12 @@ object Net {
         var lastError: Exception? = null
         repeat(attempts) { attempt ->
             try {
-                execute(url, headers).use { resp ->
-                    if (resp.isSuccessful) return@withContext resp.body?.string().orEmpty()
-                    if (resp.code !in TRANSIENT_CODES) throw HttpException(resp.code, url)
-                    lastError = HttpException(resp.code, url)
-                }
+                val request = Request.Builder().url(url)
+                    .apply { headers.forEach { (key, value) -> header(key, value) } }.build()
+                val resp = client().newCall(request).awaitText()
+                if (resp.isSuccessful) return@withContext resp.body
+                if (resp.code !in TRANSIENT_CODES) throw HttpException(resp.code, url)
+                lastError = HttpException(resp.code, url)
             } catch (e: java.io.IOException) {
                 lastError = e
             }
@@ -169,10 +190,9 @@ object Net {
             .post(body.toRequestBody("application/json".toMediaType()))
             .apply { headers.forEach { (k, v) -> header(k, v) } }
             .build()
-        client().newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) throw HttpException(resp.code, url)
-            resp.body?.string().orEmpty()
-        }
+        val resp = client().newCall(req).awaitText()
+        if (!resp.isSuccessful) throw HttpException(resp.code, url)
+        resp.body
     }
 
     @Volatile

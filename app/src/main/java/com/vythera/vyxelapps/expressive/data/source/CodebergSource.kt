@@ -33,15 +33,30 @@ class CodebergSource(
         return query(q, limit = 25, filterNoise = false, retries = 1)
     }
 
+    /**
+     * Recently updated is Codeberg's own `sort=updated`. Trending is momentum — stars
+     * per year since creation — so young projects climb past the long-standing ones
+     * that fill Featured; Codeberg's newest repos are too new to have stars at all.
+     */
+    override suspend fun listing(order: Listing): List<AppItem> = when (order) {
+        Listing.Featured -> emptyList()
+        Listing.Trending -> momentumOrder(
+            query("android", limit = 50, filterNoise = true, retries = 3)
+        )
+        Listing.Recent ->
+            query("android", limit = 40, filterNoise = true, retries = 3, sort = "updated")
+    }
+
     private suspend fun query(
         term: String,
         limit: Int,
         filterNoise: Boolean,
         retries: Int,
+        sort: String = "stars",
     ): List<AppItem> {
         val encoded = java.net.URLEncoder.encode(term, "UTF-8")
         val body = Net.getString(
-            "$baseUrl/api/v1/repos/search?q=$encoded&sort=stars&order=desc" +
+            "$baseUrl/api/v1/repos/search?q=$encoded&sort=$sort&order=desc" +
                 "&limit=$limit&is_private=false",
             retries = retries,
         )
@@ -89,6 +104,7 @@ class CodebergSource(
         author = owner?.login,
         stars = stars,
         updatedAt = updatedAt.isoToEpochMillis(),
+        addedAt = createdAt.isoToEpochMillis(),
         website = website?.takeIf { it.isNotBlank() },
         sourceCodeUrl = htmlUrl,
         needsReleaseLookup = true,
@@ -108,6 +124,7 @@ class CodebergSource(
         @SerialName("html_url") val htmlUrl: String = "",
         @SerialName("avatar_url") val avatarUrl: String? = null,
         @SerialName("updated_at") val updatedAt: String? = null,
+        @SerialName("created_at") val createdAt: String? = null,
         val website: String? = null,
         val owner: GiteaOwner? = null,
     )

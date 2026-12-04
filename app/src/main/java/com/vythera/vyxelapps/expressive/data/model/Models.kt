@@ -67,6 +67,19 @@ enum class SourceId(
 ) {
     FDroid("F-Droid", Platform.Android),
     IzzyOnDroid("IzzyOnDroid", Platform.Android),
+
+    /**
+     * The developers' own F-Droid repositories.
+     *
+     * What Droid-ify and Neo Store add over the official client is not a different
+     * catalogue but a longer list of repositories switched on out of the box: the
+     * ones projects like Bitwarden, NewPipe, Threema, Molly and microG run
+     * themselves, carrying builds signed by the developer and often days ahead of
+     * f-droid.org. They are the same index format as F-Droid, so they are read by
+     * the same parser and merged into one source here rather than listed a dozen
+     * times on the Sources screen.
+     */
+    Repos("Repos", Platform.Android, longName = "Developer F-Droid repos"),
     GitHub("GitHub", Platform.Android, isRepoHost = true),
     GitLab("GitLab", Platform.Android, isRepoHost = true),
     Codeberg("Codeberg", Platform.Android, isRepoHost = true),
@@ -83,6 +96,7 @@ enum class SourceId(
      */
     Aurora("Aurora OSS", Platform.Android, longName = "Aurora OSS build server"),
 
+
     /**
      * The one general-purpose store in the list, and so the only place the
      * proprietary apps people ask for by name actually exist.
@@ -95,16 +109,48 @@ enum class SourceId(
      */
     Aptoide("Aptoide", Platform.Android, searchOnly = true),
 
+
     /**
-     * APKPure, used for update scanning only.
+     * TapTap, for games.
      *
-     * It answers "is there a newer build of this installed app" for apps that exist
-     * nowhere else — the Play-only half of a typical phone, which every other source
-     * here is blind to by construction. It is not browsable: there is no catalogue
-     * call, only a bulk "here are my packages, what is newer" query, so it has no
-     * rail and no search results and says so on the Sources screen.
+     * The one catalogue built around games rather than apps, with charts and
+     * descriptions the general stores do not have. Its web API answers search and
+     * details but never hands out a file — downloads only exist inside the TapTap
+     * client — so an entry found here is installed from a store that carries the same
+     * package, looked up by package name when its page opens.
      */
-    ApkPure("APKPure", Platform.Android, scanOnly = true),
+    TapTap("TapTap", Platform.Android, longName = "TapTap (games)"),
+
+    /**
+     * APKPure, through the same API its own client uses.
+     *
+     * It answers update checks for the Play-only half of a typical phone, and it
+     * answers search: every result carries the publisher's signing hash and a direct
+     * file, so an entry found here installs without a second lookup. It has no
+     * browsable listing worth a rail, so like Aptoide it is search-only.
+     */
+    ApkPure("APKPure", Platform.Android, searchOnly = true),
+
+    /**
+     * Uptodown, for finding an app and reading about it.
+     *
+     * Its pages carry the package name, the version history and a long description,
+     * which is what a search result needs. Its downloads sit behind a bot challenge
+     * that a store has no business solving on the reader's behalf, so an entry found
+     * here installs from whichever store carries the same package — the same
+     * arrangement TapTap has — and otherwise links to the page itself.
+     */
+    Uptodown("Uptodown", Platform.Android, searchOnly = true),
+
+    /**
+     * APKMirror, for finding an app and checking what its developer last shipped.
+     *
+     * Every upload there is checked against the developer's earlier signatures before
+     * it is published, which makes it the reference for "is this the real build".
+     * Its files are only handed out through its own download pages, so like Uptodown
+     * an entry installs from a store carrying the same package or opens the page.
+     */
+    ApkMirror("APKMirror", Platform.Android, searchOnly = true),
 
     /**
      * Root modules, from the two curated repositories that carry real metadata.
@@ -139,6 +185,14 @@ enum class SourceId(
 
     /** Name for places with room for it — currently the Sources screen. */
     val fullName: String get() = longName.ifBlank { displayName }
+
+    /**
+     * Whether entries from this source never carry a file of their own.
+     *
+     * Their pages look the package up in a store that does, and fall back to a link
+     * to the source's own page when none has it.
+     */
+    val linkOnly: Boolean get() = this == TapTap || this == Uptodown || this == ApkMirror
 }
 
 /**
@@ -173,6 +227,20 @@ data class AppItem(
     val screenshots: List<String> = emptyList(),
     /** Direct APK URL. Null for desktop catalogs and for repos not yet resolved. */
     val downloadUrl: String? = null,
+    /**
+     * The other APKs of a split install, if this app is delivered as several.
+     *
+     * Play serves most modern apps as an App Bundle: a base APK plus per-ABI,
+     * per-density and per-language splits that are only a working app when all of
+     * them are installed in one session. [downloadUrl] is the base; these are the
+     * rest, and an installer that takes only the base produces an app that starts
+     * and then crashes on its first missing resource.
+     *
+     * Empty for every other source — an F-Droid or GitHub APK is one file.
+     */
+    val splitUrls: List<String> = emptyList(),
+    val downloadFormat: String = "APK",
+    val downloadExpiresAt: Long = 0L,
     val sizeBytes: Long = 0L,
     val website: String? = null,
     val sourceCodeUrl: String? = null,
@@ -204,10 +272,21 @@ data class AppItem(
      */
     val promoLabel: String? = null,
     /**
+     * Wide artwork for a featured banner — Play's cover art, F-Droid's feature
+     * graphic, or a pin's own image. Null for most entries; the banner then builds
+     * itself from the icon.
+     */
+    val bannerUrl: String? = null,
+    /**
      * True when the entry is a repository that *might* ship an APK release, but the
      * release hasn't been resolved yet. Detail screen resolves it lazily.
      */
     val needsReleaseLookup: Boolean = false,
+    /** Index base URL for apps from a user-added catalog. */
+    val customCatalogUrl: String? = null,
+    /** Optional SHA-256 published by the source for this specific asset. */
+    val downloadSha256: String? = null,
+    val downloadSignerSha256: List<String> = emptyList(),
 ) {
     val platform: Platform get() = source.platform
 
@@ -220,7 +299,7 @@ data class AppItem(
      */
     val displayName: String
         get() {
-            if (!name.matches(Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+){2,}$"))) return name
+            if (!name.matches(PACKAGE_DISPLAY_NAME)) return name
             return name.substringAfterLast('.')
                 .replace('_', ' ')
                 .split(' ')
@@ -238,7 +317,7 @@ data class AppItem(
         get() {
             val cleaned = summary.trim()
                 .trimStart { !it.isLetterOrDigit() }
-                .replace(Regex("\\s+"), " ")
+                .replace(SUMMARY_WHITESPACE, " ")
             val firstSentence = cleaned.substringBefore(". ").trim()
             val base = if (firstSentence.length in 20..140) firstSentence else cleaned
             if (base.length <= 110) return base
@@ -274,7 +353,9 @@ data class AppItem(
 
     /** Deduplication key — same package from two repos collapses into one entry. */
     val dedupeKey: String
-        get() = packageName?.lowercase() ?: "${source.name}:${name.lowercase()}"
+        get() = if (source.isRepoHost && !sourceCodeUrl.isNullOrBlank())
+            "${source.name}:${sourceCodeUrl.trimEnd('/').lowercase()}"
+        else packageName?.lowercase() ?: "${source.name}:${name.lowercase()}"
 
     /** First letter used for the generated fallback tile when a source has no icons. */
     val monogram: String
@@ -288,6 +369,8 @@ data class AppItem(
  * inside plenty of unrelated prose, and apps supporting Sui say "Shizuku/Sui" almost
  * without exception anyway, so the narrow pattern loses nothing and misfires far less.
  */
+private val PACKAGE_DISPLAY_NAME = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+){2,}$")
+private val SUMMARY_WHITESPACE = Regex("\\s+")
 private val SHIZUKU_MENTION = Regex("""\bshizuku\b""", RegexOption.IGNORE_CASE)
 
 /** A catalog row: a titled, horizontally scrolling group of apps. */
@@ -310,11 +393,4 @@ sealed interface SourceState {
 
     /** A [SourceId.scanOnly] source: it answers update checks and nothing else. */
     data object ScanOnly : SourceState
-}
-
-enum class SortOrder(val label: String) {
-    Relevance("Relevance"),
-    Updated("Recently updated"),
-    Name("Name"),
-    Popularity("Popularity"),
 }

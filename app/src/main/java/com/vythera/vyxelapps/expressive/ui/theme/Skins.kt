@@ -7,52 +7,42 @@ import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import com.vythera.vyxelapps.AppThemeColors
 
 /**
- * The visual identity the shell renders with.
+ * The app's visual identity.
  *
- * A skin is a whole identity — palette, silhouette, type and a live background layer —
- * which is why it is separate from [ThemeMode]. Mode answers "light or dark"; skin
- * answers "which Vyxel is this".
- *
- * The open-core build ships [VyxelSkin.Default] only: the stock Material 3 Expressive
- * look, with [ThemeMode] and dynamic colour in charge. The additional skins are part
- * of the paid build and are not included here. The type is kept as an enum rather than
- * removed outright so the seam stays visible and the settings, theming and background
- * paths remain the same code in both builds.
+ * Open-core build: only the stock Material 3 Expressive look is included. The premium
+ * skins of the official build (Liquid Glass, Cyberpunk, Neon Punk, Atelier) are not
+ * part of this source. The properties below keep the shape the rest of the app reads,
+ * so every screen compiles and behaves as it does with the stock look.
  */
 enum class VyxelSkin {
     Default;
 
-    /** Whether this skin paints over the Material scheme entirely. */
     val isPremium: Boolean get() = false
-
-    /** Glass skins need a captured backdrop layer to blur against. */
     val isGlass: Boolean get() = false
+    val isLiquidGlass: Boolean get() = false
+    val supportsAccent: Boolean get() = true
+    val followsThemeMode: Boolean get() = true
+    val ownsPalette: Boolean get() = false
 }
 
-/** The Classic palette a skin renders with, or null for the stock Material look. */
-val VyxelSkin.palette: AppThemeColors?
-    get() = null
+/** The stock look uses Material You / the chosen accent, never a fixed palette. */
+val VyxelSkin.palette: AppThemeColors? get() = null
 
-/** Colour scheme for a skin, or null to fall through to mode/dynamic colour. */
-val VyxelSkin.colorScheme: ColorScheme?
-    get() = null
+fun VyxelSkin.paletteFor(@Suppress("UNUSED_PARAMETER") dark: Boolean): AppThemeColors? = null
+
+/** Null: the scheme comes from theme mode, dynamic colour and the accent. */
+fun VyxelSkin.colorSchemeFor(@Suppress("UNUSED_PARAMETER") dark: Boolean,
+    @Suppress("UNUSED_PARAMETER") accent: Color? = null): ColorScheme? = null
 
 val LocalVyxelSkin = staticCompositionLocalOf { VyxelSkin.Default }
 
-// ── Silhouette ───────────────────────────────────────────────────────────────
-
-/**
- * The corner treatment for surfaces that sit outside Material's shape scale.
- *
- * Expressive's chrome is built from a handful of named shapes rather than
- * `MaterialTheme.shapes`, so they are routed through a `CompositionLocal` — which is
- * what lets a skin change the silhouette of the whole shell.
- */
+/** The corner treatment for surfaces that sit outside Material's shape scale. */
 data class VyxelShapeSet(
     val Card: Shape,
     val CardPressed: Shape,
@@ -80,19 +70,16 @@ val RoundedShapeSet = VyxelShapeSet(
 
 val LocalVyxelShapes = staticCompositionLocalOf { RoundedShapeSet }
 
-val VyxelSkin.shapeSet: VyxelShapeSet
-    get() = RoundedShapeSet
+val VyxelSkin.shapeSet: VyxelShapeSet get() = RoundedShapeSet
 
-/** Material's own shape scale, so components that use it follow the skin too. */
-val VyxelSkin.materialShapes: Shapes
-    get() = VyxelShapes
+val VyxelSkin.ownsSilhouette: Boolean get() = false
+
+val VyxelSkin.materialShapes: Shapes get() = VyxelShapes
 
 fun VyxelSkin.typographyFor(base: Typography): Typography = base
 
-fun VyxelSkin.textStylesFor(typography: Typography): VyxelTextStyleSet = DefaultTextStyles
+fun VyxelSkin.textStylesFor(@Suppress("UNUSED_PARAMETER") typography: Typography): VyxelTextStyleSet = DefaultTextStyles
 
-// ── Background layer ─────────────────────────────────────────────────────────
-
-/** The live backdrop a skin paints behind the shell. Default paints nothing. */
+/** The stock look has no background layer of its own. */
 @Composable
-fun SkinBackground(skin: VyxelSkin, modifier: Modifier = Modifier) = Unit
+fun SkinBackground(@Suppress("UNUSED_PARAMETER") skin: VyxelSkin, @Suppress("UNUSED_PARAMETER") modifier: Modifier = Modifier) = Unit

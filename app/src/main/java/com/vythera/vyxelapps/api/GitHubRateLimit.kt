@@ -102,9 +102,11 @@ object GitHubRateLimit {
             // `remaining` is always the later truth; a higher `reset` means the window
             // rolled over and the new reading supersedes regardless.
             val previous = current[resource]
-            val keepPrevious = previous != null &&
-                previous.resetEpochSeconds == bucket.resetEpochSeconds &&
-                previous.remaining < bucket.remaining
+            val keepPrevious = previous != null && (
+                previous.resetEpochSeconds > bucket.resetEpochSeconds ||
+                    (previous.resetEpochSeconds == bucket.resetEpochSeconds &&
+                        previous.remaining < bucket.remaining)
+                )
             if (keepPrevious) current else current + (resource to bucket)
         }
     }

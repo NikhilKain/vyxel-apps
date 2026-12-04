@@ -20,9 +20,8 @@ val VyxelShapes = Shapes(
 /**
  * Shapes used by specific surfaces that sit outside the standard scale.
  *
- * Reads the active [VyxelShapeSet] so a skin can change the shell's silhouette —
- * Cyberpunk chamfers every one of these into a HUD panel. Composable rather than a
- * plain object for exactly that reason; see [LocalVyxelShapes].
+ * Reads the active [VyxelShapeSet] so a skin can change the shell's silhouette.
+ * Composable rather than a plain object for that reason; see [LocalVyxelShapes].
  */
 val VyxelShapeTokens: VyxelShapeSet
     @Composable get() = LocalVyxelShapes.current

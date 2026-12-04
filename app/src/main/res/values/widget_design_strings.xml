@@ -1,0 +1,20 @@
+<resources>
+<string name="widget_brand">VYXEL</string>
+<string name="widget_search_hint">Apps, tools &amp; more</string>
+<string name="widget_updates_heading">Updates</string>
+<string name="widget_updates_caption">Saved release updates</string>
+<string name="widget_updates_empty">Ready for a fresh check</string>
+<string name="widget_updates_empty_detail">Open Vyxel to check your apps</string>
+<string name="widget_updates_footer">Your release inbox</string>
+<string name="widget_updates_action">Review</string>
+<string name="widget_tracked_heading">Watchlist</string>
+<string name="widget_tracked_caption">Apps you follow</string>
+<string name="widget_tracked_empty">Build your watchlist</string>
+<string name="widget_tracked_empty_detail">Connect an app to its repository</string>
+<string name="widget_tracked_footer">Follow every release</string>
+<string name="widget_tracked_action">Manage</string>
+<string name="widget_pack_collapsed">Search, updates and your watchlist</string>
+<string name="widget_pack_expand">Show widget previews</string>
+<string name="widget_pack_collapse">Hide widget previews</string>
+<string name="widget_more_apps">+%d more in Vyxel</string></resources>
+

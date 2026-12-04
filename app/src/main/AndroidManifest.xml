@@ -1,12 +1,16 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
@@ -15,18 +19,26 @@
 
     <application
         android:name=".VyxelApp"
+        android:enableOnBackInvokedCallback="true"
         android:allowBackup="true"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
-        android:label="@string/app_name"
+        android:label="${vyxelAppLabel}"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.VyxelApps"
         android:usesCleartextTraffic="false">
 
+        <!-- Keeps downloads and installs alive while Android's install prompt has the screen. -->
+        <service
+            android:name=".expressive.install.TransferService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <activity
             android:name=".MainActivity"
+            android:launchMode="singleTop"
             android:exported="true"
             android:theme="@style/Theme.VyxelApps">
             <intent-filter>
@@ -59,15 +71,11 @@
                 android:value="moe.shizuku.privileged.api" />
         </provider>
 
-        <activity
-            android:name="rikka.shizuku.ShizukuRequestPermissionActivity"
-            android:exported="true" />
-
         <!-- Home-screen widget: App of the Day + pending updates -->
         <receiver
             android:name=".TodayWidgetProvider"
             android:exported="true"
-            android:label="@string/app_name">
+            android:label="${vyxelAppLabel}">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -75,6 +83,30 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_today_info" />
         </receiver>
+        <receiver android:name=".SearchWidgetProvider" android:exported="false" android:label="@string/widget_search_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_search_info" />
+        </receiver>
+        <receiver android:name=".UpdatesWidgetProvider" android:exported="false" android:label="@string/widget_updates_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_updates_info" />
+        </receiver>
+        <receiver android:name=".TrackedWidgetProvider" android:exported="false" android:label="@string/widget_tracked_label">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_tracked_info" />
+        </receiver>
+<receiver android:name=".CompactSearchWidgetProvider" android:exported="false" android:label="@string/widget_search_compact_label">
+<intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+<meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_search_compact_info" />
+</receiver>
+<receiver android:name=".CompactUpdatesWidgetProvider" android:exported="false" android:label="@string/widget_updates_compact_label">
+<intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+<meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_updates_compact_info" />
+</receiver>
+<receiver android:name=".CompactTrackedWidgetProvider" android:exported="false" android:label="@string/widget_tracked_compact_label">
+<intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+<meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_tracked_compact_info" />
+</receiver>
         <!-- PackageInstaller session callbacks for the Expressive UI installer. -->
         <receiver
             android:name=".expressive.install.InstallResultReceiver"

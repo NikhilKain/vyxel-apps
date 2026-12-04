@@ -6,6 +6,7 @@ import com.vythera.vyxelapps.expressive.core.net.HttpException
 import com.vythera.vyxelapps.expressive.core.net.Net
 import com.vythera.vyxelapps.expressive.data.model.AppItem
 import com.vythera.vyxelapps.expressive.data.model.SourceId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -30,10 +31,20 @@ class FdroidRepoSource(
     private val cacheDir: File,
     /** How long a synced index stays fresh before a re-sync is attempted. */
     private val ttlMillis: Long = 12 * 60 * 60 * 1000L,
+    /**
+     * File name stem for the cached index. Defaults to the source id, which is
+     * unique for the single-repo sources; the developer repos share one id and so
+     * need one each.
+     */
+    private val cacheKey: String = id.name.lowercase(),
+    /** Name shown while this index syncs. */
+    private val label: String = id.displayName,
+    private val customCatalog: Boolean = false,
+    private val expectedFingerprint: String? = null,
 ) : AppSource {
 
     private val mutex = Mutex()
-    private val cacheFile: File get() = File(cacheDir, "index-${id.name.lowercase()}.json")
+    private val cacheFile: File get() = File(cacheDir, "index-$cacheKey.json")
 
     @Volatile
     private var memory: List<AppItem>? = null
@@ -51,6 +62,35 @@ class FdroidRepoSource(
             .sortedByDescending { it.updatedAt }
             .take(120)
             .toList()
+    }
+
+    /**
+     * A repo index has dates but no popularity, so each tab asks a different question
+     * of them. Featured: established and still maintained — in the repo over a year,
+     * updated in the last six months, fullest listings first. Trending: new arrivals,
+     * first published in the last six months. Recently updated: newest update first.
+     */
+    override suspend fun listing(order: Listing): List<AppItem> {
+        val pool = catalog().filter { it.iconUrl != null && it.summary.isNotBlank() }
+        val now = System.currentTimeMillis()
+        val day = 86_400_000L
+        return when (order) {
+            Listing.Featured -> pool
+                .filter { it.addedAt in 1 until now - 365 * day && it.updatedAt > now - 180 * day }
+                .sortedByDescending { item ->
+                    val years = ((now - item.addedAt) / (365.0 * day)).coerceAtMost(8.0)
+                    val shots = item.screenshots.size.coerceAtMost(4)
+                    val prose = if (item.description.length > 400) 2 else 0
+                    years + shots + prose
+                }
+                .take(120)
+            Listing.Trending -> pool
+                .filter { it.addedAt > now - 180 * day }
+                .sortedByDescending { it.addedAt }
+                .take(120)
+                .ifEmpty { pool.sortedByDescending { it.addedAt }.take(120) }
+            Listing.Recent -> pool.sortedByDescending { it.updatedAt }.take(120)
+        }
     }
 
     override suspend fun search(query: String): List<AppItem> {
@@ -92,6 +132,7 @@ class FdroidRepoSource(
             }
 
             val fetched = runCatching { downloadAndParse() }.getOrElse { error ->
+                if (error is CancellationException || error is SecurityException) throw error
                 // A stale cache beats an empty screen.
                 readCache()?.let { stale ->
                     memory = stale
@@ -125,13 +166,25 @@ class FdroidRepoSource(
     // ---------------------------------------------------------------- parsing
 
     private suspend fun downloadAndParse(): List<AppItem> = withContext(Dispatchers.IO) {
-        onProgress?.invoke(0.05f, "Contacting ${id.displayName}")
+        onProgress?.invoke(0.05f, "Contacting $label")
         val response = Net.execute("$repoUrl/index-v1.jar")
         response.use { resp ->
             if (!resp.isSuccessful) throw HttpException(resp.code, repoUrl)
             val body = resp.body ?: throw HttpException(resp.code, repoUrl)
 
             onProgress?.invoke(0.15f, "Downloading index")
+            if (expectedFingerprint != null) {
+                cacheDir.mkdirs()
+                val archive = File.createTempFile("fdroid-index-", ".jar", cacheDir)
+                try {
+                    body.byteStream().use { input ->
+                        archive.outputStream().use { output -> input.copyBoundedIndexTo(output) }
+                    }
+                    return@withContext readVerifiedFdroidIndex(archive, expectedFingerprint, ::parseIndex)
+                } finally {
+                    archive.delete()
+                }
+            }
             ZipInputStream(body.byteStream()).use { zip ->
                 var entry = zip.nextEntry
                 while (entry != null) {
@@ -143,7 +196,7 @@ class FdroidRepoSource(
                     entry = zip.nextEntry
                 }
             }
-            throw IllegalStateException("index-v1.json missing from ${id.displayName} index")
+            throw IllegalStateException("index-v1.json missing from $label index")
         }
     }
 
@@ -204,6 +257,7 @@ class FdroidRepoSource(
         var localizedIcon: String? = null
         var localizedWhatsNew: String? = null
         var screenshots: List<String> = emptyList()
+        var localizedFeature: String? = null
         var localeUsed: String? = null
 
         reader.beginObject()
@@ -233,6 +287,7 @@ class FdroidRepoSource(
                     localizedIcon = loc.icon
                     localizedWhatsNew = loc.whatsNew
                     screenshots = loc.screenshots
+                    localizedFeature = loc.featureGraphic
                 }
                 else -> reader.skipValue()
             }
@@ -252,7 +307,7 @@ class FdroidRepoSource(
         } else emptyList()
 
         return AppItem(
-            id = "${id.name}:$pkg",
+            id = "${if (customCatalog) cacheKey else id.name}:$pkg",
             source = id,
             name = finalName,
             summary = (localizedSummary ?: summary).cleanup().take(240),
@@ -265,11 +320,13 @@ class FdroidRepoSource(
             license = license,
             categories = categories,
             screenshots = shotUrls,
+            bannerUrl = localizedFeature?.let { f -> localeUsed?.let { "$repoUrl/$pkg/$it/$f" } },
             website = website,
             sourceCodeUrl = sourceCode,
             donateUrl = donate,
             changelog = localizedWhatsNew?.stripHtml()?.take(2000) ?: changelog,
             antiFeatures = antiFeatures,
+            customCatalogUrl = repoUrl.takeIf { customCatalog },
         )
     }
 
@@ -281,6 +338,7 @@ class FdroidRepoSource(
         val icon: String?,
         val whatsNew: String?,
         val screenshots: List<String>,
+        val featureGraphic: String? = null,
     )
 
     /**
@@ -306,6 +364,7 @@ class FdroidRepoSource(
             var icon: String? = null
             var whatsNew: String? = null
             var shots: List<String> = emptyList()
+            var feature: String? = null
 
             reader.beginObject()
             while (reader.hasNext()) {
@@ -316,6 +375,7 @@ class FdroidRepoSource(
                     "icon" -> icon = reader.nextStringOrNull()
                     "whatsNew" -> whatsNew = reader.nextStringOrNull()
                     "phoneScreenshots" -> shots = reader.readStringArray()
+                    "featureGraphic" -> feature = reader.nextStringOrNull()
                     else -> reader.skipValue()
                 }
             }
@@ -323,7 +383,7 @@ class FdroidRepoSource(
 
             if (rank < bestRank) {
                 bestRank = rank
-                best = Localized(locale, name, summary, description, icon, whatsNew, shots)
+                best = Localized(locale, name, summary, description, icon, whatsNew, shots, feature)
             }
         }
         reader.endObject()

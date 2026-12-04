@@ -34,6 +34,12 @@ class AptoideScanRepository(
             // one when compared as text.
             .filterNot { isForeignVariantVersion(it.file.vername) }
             .filter { isVersionNewer(it.file.vername, apps.getVersion(it.packageName)) }
+            // And by code where the mirror gives one: a name that parses newer but
+            // a build numbered at or below the installed one is a relabelled copy.
+            .filter { update ->
+                val code = update.file.vercode.toLongOrNull() ?: 0L
+                code == 0L || code > apps.getVersionCode(update.packageName)
+            }
             .map    { it.toAppScanResult(apps.getApp(it.packageName)) }
         emit(updates)
     }.catch {

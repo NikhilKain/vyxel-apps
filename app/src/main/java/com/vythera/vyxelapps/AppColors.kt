@@ -40,12 +40,6 @@ fun hexToColor(hex: String, fallback: Color = Color.Black): Color = try {
 // Convert a Color to its "#RRGGBB" hex string (alpha ignored — always FF when reloaded)
 fun Color.toHex6(): String = "#%06X".format(((value shr 32).toInt()) and 0x00FFFFFF)
 
-// Convert any AppThemeColors to a CustomThemeData (just saves the accent)
-fun AppThemeColors.toCustomThemeData() = CustomThemeData(
-    accentHex = accent.toHex6(),
-    isDark    = isDark
-)
-
 // Derive a full AppThemeColors palette from accent color, optionally overriding individual colors
 fun CustomThemeData.toAppThemeColors(): AppThemeColors {
     val accent = hexToColor(accentHex, Color(0xFFD0BCFF))
@@ -120,27 +114,6 @@ fun CustomThemeData.toAppThemeColors(): AppThemeColors {
 }
 
 // ── M3 Expressive – Light (seed #6750A4 · Purple) ────────────────────────────
-// Exact M3 tonal-palette tokens from Material Theme Builder.
-// surface = N98, surfaceContainer = N93, primary = P40, onSurfaceVariant = NV30.
-val LightTheme = AppThemeColors(
-    bgPrimary               = Color(0xFFFEF7FF),   // background / surface  (N 98)
-    bgSurface               = Color(0xFFF3EDF7),   // surfaceContainer      (N ~93)
-    bgSurfaceAlt            = Color(0xFFECE6F0),   // surfaceContainerHigh  (N ~90)
-    bgSurfaceHigh           = Color(0xFFE6E0E9),   // surfaceContainerHighest (N ~87)
-    textPrimary             = Color(0xFF1C1B1F),   // onSurface / onBackground (N 10)
-    textSecondary           = Color(0xFF49454F),   // onSurfaceVariant      (NV 30)
-    accent                  = Color(0xFF6750A4),   // primary               (P 40)
-    accentAlt               = Color(0xFF625B71),   // secondary             (S 40)
-    accentContainer         = Color(0xFFEADDFF),   // primaryContainer      (P 90)
-    onAccentContainer       = Color(0xFF21005D),   // onPrimaryContainer    (P 10)
-    accentTertiary          = Color(0xFF7D5260),   // tertiary              (T 40)
-    accentTertiaryContainer = Color(0xFFFFD8E4),   // tertiaryContainer     (T 90)
-    border                  = Color(0xFF79747E),   // outline               (NV 50)
-    borderVariant           = Color(0xFFCAC4D0),   // outlineVariant        (NV 80)
-    dockBg                  = Color(0xF5F3EDF7),   // surfaceContainer @ 96 %
-    dockForeground          = Color(0xFF6750A4),
-    isDark                  = false
-)
 
 // ── M3 Expressive – Dark (seed #6750A4 · Purple) ─────────────────────────────
 // surface = N 6, surfaceContainer = N ~12, primary = P 80, outline = NV 60.
@@ -188,50 +161,8 @@ val AmoledTheme = AppThemeColors(
 )
 
 // ── M3 Expressive – Minimal (neutral/zero-chroma seed) ───────────────────────
-// Strictly achromatic M3 dark variant — surfaces and accent follow the N
-// (neutral) tonal palette only; no hue saturation anywhere.
-val MinimalTheme = AppThemeColors(
-    bgPrimary               = Color(0xFF0E0E0E),   // background neutral     (N ~5)
-    bgSurface               = Color(0xFF1A1A1A),   // surfaceContainer       (N ~10)
-    bgSurfaceAlt            = Color(0xFF242424),   // surfaceContainerHigh   (N ~14)
-    bgSurfaceHigh           = Color(0xFF2E2E2E),   // surfaceContainerHighest (N ~18)
-    textPrimary             = Color(0xFFE3E3E3),   // onSurface              (N 89)
-    textSecondary           = Color(0xFFA3A3A3),   // onSurfaceVariant       (N 64)
-    accent                  = Color(0xFFBEBDBD),   // primary neutral        (N 80)
-    accentAlt               = Color(0xFF9E9E9E),   // secondary neutral      (N 62)
-    accentContainer         = Color(0xFF3D3D3D),   // primaryContainer       (N ~24)
-    onAccentContainer       = Color(0xFFE3E3E3),   // onPrimaryContainer     (N 89)
-    accentTertiary          = Color(0xFF8A8A8A),   // tertiary neutral       (N 54)
-    accentTertiaryContainer = Color(0xFF2A2A2A),   // tertiaryContainer      (N ~16)
-    border                  = Color(0xFF5C5C5C),   // outline                (N 36)
-    borderVariant           = Color(0xFF2E2E2E),   // outlineVariant         (N 18)
-    dockBg                  = Color(0xF51A1A1A),   // surfaceContainer @ 96 %
-    dockForeground          = Color(0xFFBEBDBD),
-    isDark                  = true
-)
 
 // ── M3 Expressive – Sunset (warm orange seed #BF360C, dark) ──────────────────
-// M3 tonal palette from a deep-orange seed. Rich warm surfaces follow the
-// N (neutral) palette of the orange hue; accent = primary dark tone 80.
-val SunsetTheme = AppThemeColors(
-    bgPrimary               = Color(0xFF1C1107),   // background warm        (N ~6)
-    bgSurface               = Color(0xFF28180A),   // surfaceContainer warm  (N ~12)
-    bgSurfaceAlt            = Color(0xFF33210F),   // surfaceContainerHigh   (N ~17)
-    bgSurfaceHigh           = Color(0xFF3E2C18),   // surfaceContainerHighest (N ~22)
-    textPrimary             = Color(0xFFF0DFCF),   // onSurface warm         (N 90)
-    textSecondary           = Color(0xFFD3C0B1),   // onSurfaceVariant warm  (NV 80)
-    accent                  = Color(0xFFFFB77A),   // primary orange dark    (P 80)
-    accentAlt               = Color(0xFFE5BE9B),   // secondary warm         (S 80)
-    accentContainer         = Color(0xFF7B2000),   // primaryContainer       (P 30)
-    onAccentContainer       = Color(0xFFFFDBC9),   // onPrimaryContainer     (P 90)
-    accentTertiary          = Color(0xFF8ECAE6),   // tertiary cool sky blue (contrast with orange)
-    accentTertiaryContainer = Color(0xFF0B3547),   // tertiaryContainer dark blue
-    border                  = Color(0xFF9E8F83),   // outline warm           (NV 60)
-    borderVariant           = Color(0xFF524540),   // outlineVariant warm    (NV 30)
-    dockBg                  = Color(0xF528180A),   // surfaceContainer @ 96 %
-    dockForeground          = Color(0xFFFFB77A),
-    isDark                  = true
-)
 
 // ── Custom (user-defined) — live object rebuilt from CustomThemeData ──────────
 val CustomTheme: AppThemeColors get() = DarkTheme.copy()
@@ -257,7 +188,7 @@ fun androidx.compose.ui.Modifier.statusBarSpace(): androidx.compose.ui.Modifier 
 /**
  * Projects a Vyxel palette onto a Material 3 [androidx.compose.material3.ColorScheme].
  *
- * Both shells render the same premium themes, so the mapping lives here rather than
+ * Both shells render the same themes, so the mapping lives here rather than
  * being written out at each theming site — otherwise the two skins of one app could
  * disagree about, say, which palette slot `surfaceContainerHigh` comes from.
  */
@@ -283,13 +214,9 @@ fun AppThemeColors.toColorScheme(): androidx.compose.material3.ColorScheme {
     )
 }
 
-// GitHub repos confirmed to have no installable APK. Home rows read this to hide
-// them without every call site needing the set threaded through. Empty by default
-// (e.g. in previews and non-home surfaces), so it filters nothing there.
-val LocalApkAbsentIds = compositionLocalOf { emptySet<Long>() }
-
 // Material You — palette derived from the user's wallpaper (Android 12+).
 // Callers must gate on Build.VERSION.SDK_INT >= 31.
+@androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.S)
 fun dynamicAppThemeColors(context: android.content.Context, dark: Boolean): AppThemeColors {
     val s = if (dark) androidx.compose.material3.dynamicDarkColorScheme(context)
             else      androidx.compose.material3.dynamicLightColorScheme(context)
@@ -316,20 +243,7 @@ fun dynamicAppThemeColors(context: android.content.Context, dark: Boolean): AppT
 
 enum class ThemeName(val label: String, val emoji: String) {
     LIGHT("Light", "☀️"), DARK("Dark", "🌙"), MINIMAL("Minimal", "◾"),
-    AMOLED("AMOLED", "🖤"), SUNSET("Sunset", "🌅"), CUSTOM("Custom", "🎨"),
-    LIQUID_GLASS_DARK("Liquid Glass Dark", "🔮"),
-    LIQUID_GLASS_LIGHT("Liquid Glass Light", "🪟")
-}
-
-fun themeColors(name: ThemeName) = when (name) {
-    ThemeName.LIGHT             -> LightTheme
-    ThemeName.DARK              -> DarkTheme
-    ThemeName.MINIMAL           -> MinimalTheme
-    ThemeName.AMOLED            -> AmoledTheme
-    ThemeName.SUNSET            -> SunsetTheme
-    ThemeName.CUSTOM            -> CustomTheme
-    ThemeName.LIQUID_GLASS_DARK -> DarkTheme
-    ThemeName.LIQUID_GLASS_LIGHT -> LightTheme
+    AMOLED("AMOLED", "🖤"), SUNSET("Sunset", "🌅"), CUSTOM("Custom", "🎨")
 }
 
 val StarGold  = Color(0xFFF59E0B)

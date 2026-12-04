@@ -27,7 +27,7 @@ data class ExpressiveStrings(
     val tabSources: String = "Sources",
 
     // ── Home ──────────────────────────────────────────────────────────────────
-    val brandWordmark: String = "VYXEL STORE",
+    val brandWordmark: String = "Vyxel Apps",
     val heroTagline: String = "Every store,\none place.",
     val sourcesConnected: String = "%d sources connected",
     val sourceConnectedOne: String = "%d source connected",
@@ -93,7 +93,6 @@ data class ExpressiveStrings(
     val scanningYourApps: String = "Scanning your apps…",
     val countAvailable: String = "%d available",
     val searchForUpdates: String = "Search for updates",
-    val installedViaVyxel: String = "INSTALLED VIA VYXEL",
     val allUpToDate: String = "All up to date",
     val allUpToDateDesc: String =
         "Nothing on your device has a newer build in the connected repositories. " +
@@ -172,14 +171,17 @@ data class ExpressiveStrings(
         "Switch back to the Classic Vyxel interface with Liquid Glass themes and the curated catalog.",
     val classicLabel: String = "Classic",
     val sectionSkin: String = "Skin",
-    val skinDesc: String = "Full visual identities shared with the Classic interface.",
+    val skinDesc: String = "Full visual identities, from palette to silhouette.",
     val skinOverridesTheme: String =
         "The active skin supplies its own palette, so these have no effect.",
     val skinDefault: String = "Expressive",
-    val skinCyberpunk: String = "Cyberpunk",
-    val skinLiquidGlassDark: String = "Liquid Glass Dark",
-    val skinLiquidGlassLight: String = "Liquid Glass Light",
-    val skinNeonPunk: String = "Neon Punk",
+    val saturatedColours: String = "Saturated colours",
+    val saturatedColoursDesc: String =
+        "Fill cards, pills and the nav bar with the full-strength accent.",
+    val accentWheel: String = "Accent colour",
+    val accentWheelHint: String = "Drag the pointer to pick the app's colour.",
+    val accentReset: String = "Reset colour",
+    val accentSave: String = "Save",
     // Short forms. Classic's equivalents are emoji-prefixed full sentences
     // ("📱  Follow System"), which truncate to nothing in a four-way segmented row.
     val modeSystem: String = "System",
@@ -235,8 +237,16 @@ data class ExpressiveStrings(
     val snackTokenRejected: String = "GitHub rejected that token — using anonymous access",
     val snackEnableUnknownSources: String = "Allow installing unknown apps for Vyxel Store first",
     val snackNoApkPublished: String = "This project doesn't publish an APK",
+    val snackApkSaving: String = "Saving to Downloads/Vyxel…",
+    val snackApkSaveFailed: String = "Couldn't start the download",
+    val offlineSyncStarting: String = "Starting sync…",
+    val offlineSyncFailed: String = "Couldn't sync — check your connection",
+    val offlineSyncDone: String = "Offline catalogue synced · %d sources, %d changes",
     val snackNoApkInRelease: String = "No APK in latest release",
     val snackNoLauncher: String = "That app has no launcher screen",
+
+    val backLabel: String = "Back",
+
     val snackInstallFailed: String = "Install failed",
     val snackCatalogFailed: String = "Couldn't load the catalog",
     val snackNoSources: String = "No sources returned anything",
@@ -272,7 +282,7 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
 
     "Hindi" -> ExpressiveStrings(
         tabUpdates = "अपडेट", tabSources = "स्रोत",
-        brandWordmark = "विक्सेल स्टोर",
+        brandWordmark = "विक्सेल ऐप्स",
         heroTagline = "हर स्टोर,\nएक ही जगह।",
         sourcesConnected = "%d स्रोत जुड़े", sourceConnectedOne = "%d स्रोत जुड़ा",
         connectingToSources = "स्रोतों से जुड़ रहे हैं…",
@@ -299,7 +309,6 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
         scanningYourApps = "आपके ऐप्स स्कैन हो रहे हैं…",
         countAvailable = "%d उपलब्ध",
         searchForUpdates = "अपडेट खोजें",
-        installedViaVyxel = "विक्सेल से इंस्टॉल किए गए",
         allUpToDate = "सब अद्यतित है",
         allUpToDateDesc = "जुड़े हुए रिपॉजिटरी में आपके किसी भी ऐप का नया बिल्ड नहीं है। दोबारा जाँचने के लिए स्रोत फिर से खींचें।",
         scanAgain = "फिर से स्कैन करें",
@@ -372,7 +381,7 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
 
     "Spanish" -> ExpressiveStrings(
         tabUpdates = "Actualizaciones", tabSources = "Fuentes",
-        brandWordmark = "VYXEL STORE",
+        brandWordmark = "Vyxel Apps",
         heroTagline = "Todas las tiendas,\nen un solo lugar.",
         sourcesConnected = "%d fuentes conectadas", sourceConnectedOne = "%d fuente conectada",
         connectingToSources = "Conectando con las fuentes…",
@@ -399,7 +408,6 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
         scanningYourApps = "Analizando tus apps…",
         countAvailable = "%d disponibles",
         searchForUpdates = "Buscar actualizaciones",
-        installedViaVyxel = "INSTALADAS CON VYXEL",
         allUpToDate = "Todo al día",
         allUpToDateDesc = "Nada en tu dispositivo tiene una versión más reciente en los repositorios conectados. Vuelve a cargar las fuentes para comprobarlo de nuevo.",
         scanAgain = "Analizar de nuevo",
@@ -472,7 +480,7 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
 
     "French" -> ExpressiveStrings(
         tabUpdates = "Mises à jour", tabSources = "Sources",
-        brandWordmark = "VYXEL STORE",
+        brandWordmark = "Vyxel Apps",
         heroTagline = "Toutes les boutiques,\nau même endroit.",
         sourcesConnected = "%d sources connectées", sourceConnectedOne = "%d source connectée",
         connectingToSources = "Connexion aux sources…",
@@ -499,7 +507,6 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
         scanningYourApps = "Analyse de vos applis…",
         countAvailable = "%d disponibles",
         searchForUpdates = "Rechercher des mises à jour",
-        installedViaVyxel = "INSTALLÉES VIA VYXEL",
         allUpToDate = "Tout est à jour",
         allUpToDateDesc = "Aucune appli de votre appareil n'a de version plus récente dans les dépôts connectés. Rechargez les sources pour revérifier.",
         scanAgain = "Analyser à nouveau",
@@ -572,7 +579,7 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
 
     "German" -> ExpressiveStrings(
         tabUpdates = "Updates", tabSources = "Quellen",
-        brandWordmark = "VYXEL STORE",
+        brandWordmark = "Vyxel Apps",
         heroTagline = "Alle Stores,\nan einem Ort.",
         sourcesConnected = "%d Quellen verbunden", sourceConnectedOne = "%d Quelle verbunden",
         connectingToSources = "Verbinde mit Quellen…",
@@ -599,7 +606,6 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
         scanningYourApps = "Deine Apps werden geprüft…",
         countAvailable = "%d verfügbar",
         searchForUpdates = "Nach Updates suchen",
-        installedViaVyxel = "ÜBER VYXEL INSTALLIERT",
         allUpToDate = "Alles aktuell",
         allUpToDateDesc = "Für nichts auf deinem Gerät gibt es in den verbundenen Repositories einen neueren Build. Lade die Quellen erneut, um noch einmal zu prüfen.",
         scanAgain = "Erneut prüfen",
@@ -672,7 +678,7 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
 
     "Japanese" -> ExpressiveStrings(
         tabUpdates = "更新", tabSources = "ソース",
-        brandWordmark = "VYXEL STORE",
+        brandWordmark = "Vyxel Apps",
         heroTagline = "すべてのストアを、\nひとつの場所に。",
         sourcesConnected = "%d 件のソースに接続済み", sourceConnectedOne = "%d 件のソースに接続済み",
         connectingToSources = "ソースに接続中…",
@@ -699,7 +705,6 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
         scanningYourApps = "アプリをスキャン中…",
         countAvailable = "%d 件あり",
         searchForUpdates = "更新を確認",
-        installedViaVyxel = "VYXEL でインストール済み",
         allUpToDate = "すべて最新",
         allUpToDateDesc = "接続中のリポジトリに、この端末のアプリより新しいビルドはありません。もう一度確認するにはソースを再取得してください。",
         scanAgain = "再スキャン",
@@ -772,7 +777,7 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
 
     "Portuguese" -> ExpressiveStrings(
         tabUpdates = "Atualizações", tabSources = "Fontes",
-        brandWordmark = "VYXEL STORE",
+        brandWordmark = "Vyxel Apps",
         heroTagline = "Todas as lojas,\nnum só lugar.",
         sourcesConnected = "%d fontes conectadas", sourceConnectedOne = "%d fonte conectada",
         connectingToSources = "A ligar às fontes…",
@@ -799,7 +804,6 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
         scanningYourApps = "A analisar as suas apps…",
         countAvailable = "%d disponíveis",
         searchForUpdates = "Procurar atualizações",
-        installedViaVyxel = "INSTALADAS PELO VYXEL",
         allUpToDate = "Tudo atualizado",
         allUpToDateDesc = "Nada no seu dispositivo tem uma versão mais recente nos repositórios ligados. Recarregue as fontes para verificar de novo.",
         scanAgain = "Analisar de novo",
@@ -872,7 +876,7 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
 
     "Italian" -> ExpressiveStrings(
         tabUpdates = "Aggiornamenti", tabSources = "Fonti",
-        brandWordmark = "VYXEL STORE",
+        brandWordmark = "Vyxel Apps",
         heroTagline = "Tutti gli store,\nin un unico posto.",
         sourcesConnected = "%d fonti collegate", sourceConnectedOne = "%d fonte collegata",
         connectingToSources = "Connessione alle fonti…",
@@ -899,7 +903,6 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
         scanningYourApps = "Scansione delle tue app…",
         countAvailable = "%d disponibili",
         searchForUpdates = "Cerca aggiornamenti",
-        installedViaVyxel = "INSTALLATE CON VYXEL",
         allUpToDate = "Tutto aggiornato",
         allUpToDateDesc = "Nessuna app del dispositivo ha una versione più recente nei repository collegati. Ricarica le fonti per ricontrollare.",
         scanAgain = "Scansiona di nuovo",
@@ -972,7 +975,7 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
 
     "Russian" -> ExpressiveStrings(
         tabUpdates = "Обновления", tabSources = "Источники",
-        brandWordmark = "VYXEL STORE",
+        brandWordmark = "Vyxel Apps",
         heroTagline = "Все магазины —\nв одном месте.",
         sourcesConnected = "Подключено источников: %d", sourceConnectedOne = "Подключён %d источник",
         connectingToSources = "Подключение к источникам…",
@@ -999,7 +1002,6 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
         scanningYourApps = "Проверка ваших приложений…",
         countAvailable = "Доступно: %d",
         searchForUpdates = "Искать обновления",
-        installedViaVyxel = "УСТАНОВЛЕНО ЧЕРЕЗ VYXEL",
         allUpToDate = "Всё обновлено",
         allUpToDateDesc = "Ни для одного приложения на устройстве в подключённых репозиториях нет более новой сборки. Обновите источники, чтобы проверить снова.",
         scanAgain = "Проверить снова",
@@ -1072,7 +1074,7 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
 
     "Chinese" -> ExpressiveStrings(
         tabUpdates = "更新", tabSources = "来源",
-        brandWordmark = "VYXEL 商店",
+        brandWordmark = "VYXEL 应用",
         heroTagline = "所有商店，\n汇于一处。",
         sourcesConnected = "已连接 %d 个来源", sourceConnectedOne = "已连接 %d 个来源",
         connectingToSources = "正在连接来源…",
@@ -1099,7 +1101,6 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
         scanningYourApps = "正在扫描你的应用…",
         countAvailable = "%d 个可用",
         searchForUpdates = "查找更新",
-        installedViaVyxel = "通过 VYXEL 安装",
         allUpToDate = "全部为最新",
         allUpToDateDesc = "已连接的仓库中没有比设备上更新的版本。重新拉取来源可再次检查。",
         scanAgain = "重新扫描",
@@ -1172,7 +1173,7 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
 
     "Korean" -> ExpressiveStrings(
         tabUpdates = "업데이트", tabSources = "소스",
-        brandWordmark = "VYXEL STORE",
+        brandWordmark = "Vyxel Apps",
         heroTagline = "모든 스토어를,\n한곳에서.",
         sourcesConnected = "%d개 소스 연결됨", sourceConnectedOne = "%d개 소스 연결됨",
         connectingToSources = "소스에 연결하는 중…",
@@ -1199,7 +1200,6 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
         scanningYourApps = "앱을 검사하는 중…",
         countAvailable = "%d개 사용 가능",
         searchForUpdates = "업데이트 확인",
-        installedViaVyxel = "VYXEL로 설치함",
         allUpToDate = "모두 최신",
         allUpToDateDesc = "연결된 저장소에 기기의 앱보다 새로운 빌드가 없습니다. 소스를 다시 불러와 확인하세요.",
         scanAgain = "다시 검사",
@@ -1272,7 +1272,7 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
 
     "Arabic" -> ExpressiveStrings(
         tabUpdates = "التحديثات", tabSources = "المصادر",
-        brandWordmark = "متجر VYXEL",
+        brandWordmark = "تطبيقات VYXEL",
         heroTagline = "كل المتاجر،\nفي مكان واحد.",
         sourcesConnected = "%d مصادر متصلة", sourceConnectedOne = "مصدر %d متصل",
         connectingToSources = "جارٍ الاتصال بالمصادر…",
@@ -1299,7 +1299,6 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
         scanningYourApps = "جارٍ فحص تطبيقاتك…",
         countAvailable = "%d متاح",
         searchForUpdates = "البحث عن تحديثات",
-        installedViaVyxel = "مثبّتة عبر VYXEL",
         allUpToDate = "كل شيء محدّث",
         allUpToDateDesc = "لا يوجد في المستودعات المتصلة إصدار أحدث لأي تطبيق على جهازك. أعد تحميل المصادر للتحقق مجددًا.",
         scanAgain = "افحص مجددًا",
@@ -1372,7 +1371,7 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
 
     "Dutch" -> ExpressiveStrings(
         tabUpdates = "Updates", tabSources = "Bronnen",
-        brandWordmark = "VYXEL STORE",
+        brandWordmark = "Vyxel Apps",
         heroTagline = "Alle stores,\nop één plek.",
         sourcesConnected = "%d bronnen verbonden", sourceConnectedOne = "%d bron verbonden",
         connectingToSources = "Verbinden met bronnen…",
@@ -1399,7 +1398,6 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
         scanningYourApps = "Je apps worden gescand…",
         countAvailable = "%d beschikbaar",
         searchForUpdates = "Zoeken naar updates",
-        installedViaVyxel = "GEÏNSTALLEERD VIA VYXEL",
         allUpToDate = "Alles up-to-date",
         allUpToDateDesc = "Niets op je apparaat heeft een nieuwere build in de verbonden repositories. Haal de bronnen opnieuw op om nogmaals te controleren.",
         scanAgain = "Opnieuw scannen",
@@ -1472,7 +1470,7 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
 
     "Turkish" -> ExpressiveStrings(
         tabUpdates = "Güncellemeler", tabSources = "Kaynaklar",
-        brandWordmark = "VYXEL STORE",
+        brandWordmark = "Vyxel Apps",
         heroTagline = "Tüm mağazalar,\ntek bir yerde.",
         sourcesConnected = "%d kaynak bağlı", sourceConnectedOne = "%d kaynak bağlı",
         connectingToSources = "Kaynaklara bağlanılıyor…",
@@ -1499,7 +1497,6 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
         scanningYourApps = "Uygulamalarınız taranıyor…",
         countAvailable = "%d mevcut",
         searchForUpdates = "Güncelleme ara",
-        installedViaVyxel = "VYXEL İLE KURULANLAR",
         allUpToDate = "Her şey güncel",
         allUpToDateDesc = "Bağlı depolarda cihazınızdaki hiçbir uygulamanın daha yeni bir sürümü yok. Yeniden denetlemek için kaynakları tekrar çekin.",
         scanAgain = "Yeniden tara",
@@ -1572,7 +1569,7 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
 
     "Polish" -> ExpressiveStrings(
         tabUpdates = "Aktualizacje", tabSources = "Źródła",
-        brandWordmark = "VYXEL STORE",
+        brandWordmark = "Vyxel Apps",
         heroTagline = "Wszystkie sklepy,\nw jednym miejscu.",
         sourcesConnected = "Połączone źródła: %d", sourceConnectedOne = "Połączone źródło: %d",
         connectingToSources = "Łączenie ze źródłami…",
@@ -1599,7 +1596,6 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
         scanningYourApps = "Skanowanie twoich aplikacji…",
         countAvailable = "Dostępne: %d",
         searchForUpdates = "Szukaj aktualizacji",
-        installedViaVyxel = "ZAINSTALOWANE PRZEZ VYXEL",
         allUpToDate = "Wszystko aktualne",
         allUpToDateDesc = "Żadna aplikacja na urządzeniu nie ma nowszej wersji w podłączonych repozytoriach. Pobierz źródła ponownie, aby sprawdzić jeszcze raz.",
         scanAgain = "Skanuj ponownie",
@@ -1672,7 +1668,7 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
 
     "Swedish" -> ExpressiveStrings(
         tabUpdates = "Uppdateringar", tabSources = "Källor",
-        brandWordmark = "VYXEL STORE",
+        brandWordmark = "Vyxel Apps",
         heroTagline = "Alla butiker,\npå ett ställe.",
         sourcesConnected = "%d källor anslutna", sourceConnectedOne = "%d källa ansluten",
         connectingToSources = "Ansluter till källor…",
@@ -1699,7 +1695,6 @@ fun expressiveStringsFor(language: String): ExpressiveStrings = when (language) 
         scanningYourApps = "Skannar dina appar…",
         countAvailable = "%d tillgängliga",
         searchForUpdates = "Sök efter uppdateringar",
-        installedViaVyxel = "INSTALLERADE VIA VYXEL",
         allUpToDate = "Allt är uppdaterat",
         allUpToDateDesc = "Inget på din enhet har ett nyare bygge i de anslutna arkiven. Hämta källorna igen för att kontrollera på nytt.",
         scanAgain = "Skanna igen",

@@ -23,6 +23,18 @@ class FlathubSource : AppSource {
         return (Net.decodeOrNull<FhResponse>(body)?.hits).orEmpty().map { it.toAppItem() }
     }
 
+    /** Flathub publishes both orders as collections of its own. */
+    override suspend fun listing(order: Listing): List<AppItem> = when (order) {
+        Listing.Featured -> emptyList()
+        Listing.Trending -> collection("trending")
+        Listing.Recent -> collection("recently-updated")
+    }
+
+    private suspend fun collection(name: String): List<AppItem> {
+        val body = Net.getString("$base/collection/$name?page=1&per_page=40")
+        return (Net.decodeOrNull<FhResponse>(body)?.hits).orEmpty().map { it.toAppItem() }
+    }
+
     suspend fun recentlyUpdated(): List<AppItem> {
         val body = Net.getString("$base/collection/recently-updated?page=1&per_page=30")
         return (Net.decodeOrNull<FhResponse>(body)?.hits).orEmpty().map { it.toAppItem() }

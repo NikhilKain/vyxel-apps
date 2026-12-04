@@ -63,4 +63,31 @@ class VersionCompareTest {
         assertFalse(isVersionNewerThan("nightly", "nightly"))
         assertTrue(isVersionNewerThan("1.0.0", "nightly"))
     }
+
+    /**
+     * The "update to the version you already have" bug: an installed build named
+     * after its flavour ranked as a pre-release of the plain tag.
+     */
+    @Test
+    fun `build flavour suffixes are not pre-releases`() {
+        assertFalse(isVersionNewerThan("1.4.2", "1.4.2-fdroid"))
+        assertFalse(isVersionNewerThan("v2.0.1", "2.0.1-foss"))
+        assertFalse(isVersionNewerThan("3.1", "3.1-arm64-v8a"))
+        assertTrue(isVersionNewerThan("1.4.3", "1.4.2-fdroid"))
+    }
+
+    @Test
+    fun `a build revision is not older than its bare version`() {
+        assertFalse(isVersionNewerThan("1.2.3", "1.2.3-1"))
+        assertTrue(isVersionNewerThan("1.2.4", "1.2.3-1"))
+    }
+
+    @Test
+    fun `not newer is known only when both sides parse`() {
+        assertTrue(isNotNewerVersion("5.2.0", "5.2.0"))
+        assertTrue(isNotNewerVersion("5.1.9", "5.2.0"))
+        assertFalse(isNotNewerVersion("5.2.1", "5.2.0"))
+        assertFalse(isNotNewerVersion(null, "5.2.0"))
+        assertFalse(isNotNewerVersion("Latest", "5.2.0"))
+    }
 }

@@ -1,9 +1,26 @@
 Vyxel Apps
-Copyright (C) 2026 YOUR_NAME (https://github.com/YOUR_USERNAME)
+Komi UI experimental adaptation: repository cards and Classic typography/shape scale
+adapted from Komi Store. Navigation retains the original Vyxel dock.
+Upstream: https://github.com/komi-store/komi-store
+Reference revision: fc65863bd0b3583b288d3d72a755a22f9c8059f9
+Komi Store contributions are licensed under Apache License 2.0.
+See third-party/komi-store/LICENSE and third-party/komi-store/ADAPTATION.md.
+Nunito font: SIL Open Font License 1.1; see third-party/fonts/Nunito-OFL.txt.
+Inter font: SIL Open Font License 1.1; see third-party/fonts/Inter-OFL.txt.
+Google Sans Flex: SIL Open Font License 1.1; see third-party/fonts/GoogleSansFlex-OFL.txt.
+Aqua Grotesque: Copyright 2014 Laura Pol / Pol Designs.
+Bundled unmodified under the font's embedded licence; see
+third-party/fonts/Aqua-Grotesque-LICENSE.txt and APK assets/licenses/.
+Author's publication: https://www.behance.net/gallery/14884671/AQUA-GROTESQUE-TYPEFACE
+Distribution archive: https://font.download/dl/font/aqua-grotesque.zip
+Parts of the update engine are adapted from APKUpdater by rumboalla
+(https://github.com/rumboalla/apkupdater, GPL-3.0), used with the author's permission.
+
+Copyright (C) 2026 Vythera (https://github.com/NikhilKain)
 
 This is the official source for Vyxel Apps.
 The only official APK distribution is at:
-  https://github.com/YOUR_USERNAME/vyxel-apps/releases
+  https://github.com/NikhilKain/vyxel-apps/releases
 
 Any other distribution claiming to be "Vyxel Apps" is unofficial
 and should not be trusted.

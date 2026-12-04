@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import com.vythera.vyxelapps.isChannelMismatch
+import com.vythera.vyxelapps.isNotNewerVersion
 import java.io.File
 import java.security.MessageDigest
 
@@ -31,6 +33,26 @@ import java.security.MessageDigest
  */
 object ApkVerifier {
 
+    /** A background update must advance an installed package with the same signing identity. */
+    internal fun newerSignedArchive(context: Context, apk: File, expectedPackage: String): PackageInfo? {
+        val pm = context.packageManager
+        val archive = readArchive(pm, apk) ?: return null
+        if (archive.packageName != expectedPackage) return null
+        @Suppress("DEPRECATION")
+        val installed = runCatching { pm.getPackageInfo(expectedPackage, signatureFlag()) }.getOrNull() ?: return null
+        if (versionCode(archive) <= versionCode(installed) ||
+            isNotNewerVersion(archive.versionName, installed.versionName) ||
+            isChannelMismatch(expectedPackage, "", archive.versionName, installed.versionName)) return null
+        val incoming = signerDigests(archive)
+        val current = signerDigests(installed)
+        if (incoming.isEmpty() || current.isEmpty() || incoming.none { it in current }) return null
+        return archive
+    }
+
+    @Suppress("DEPRECATION")
+    private fun versionCode(info: PackageInfo): Long =
+        if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+
     enum class Verdict {
         /** Not installed yet — nothing to compare a signature against. */
         NEW_INSTALL,
@@ -41,7 +63,8 @@ object ApkVerifier {
         /** APK declares a different package than the listing — refuse. */
         PACKAGE_MISMATCH,
         /** Not a parseable APK (truncated download, HTML error page, …). */
-        UNREADABLE
+        UNREADABLE,
+        PUBLISHED_SIGNER_MISMATCH
     }
 
     data class Result(
@@ -73,6 +96,8 @@ object ApkVerifier {
                 "\"$expectedPackage\". Install refused."
             Verdict.UNREADABLE ->
                 "The downloaded file could not be read as an APK. It may be corrupt or incomplete."
+            Verdict.PUBLISHED_SIGNER_MISMATCH ->
+                "The APK signing certificate does not match the publisher’s release."
             else -> ""
         }
     }
@@ -81,7 +106,12 @@ object ApkVerifier {
      * @param expectedPackage package the listing claims, when known (recorded from a
      *        previous install, or the F-Droid/IzzyOnDroid package id). Null skips check 2.
      */
-    fun verify(context: Context, apk: File, expectedPackage: String? = null): Result {
+    fun verify(
+        context: Context,
+        apk: File,
+        expectedPackage: String? = null,
+        publishedSigners: List<String> = emptyList(),
+    ): Result {
         val pm      = context.packageManager
         val archive = readArchive(pm, apk) ?: return Result(
             verdict     = Verdict.UNREADABLE,
@@ -93,6 +123,14 @@ object ApkVerifier {
         val fileHash     = runCatching { sha256(apk) }.getOrDefault("")
         val apkSigners   = signerDigests(archive)
         val apkSigner    = apkSigners.firstOrNull().orEmpty()
+        if (publishedSigners.isNotEmpty()) {
+            val actual = if (Build.VERSION.SDK_INT >= 28) {
+                archive.signingInfo?.apkContentsSigners.orEmpty().map { it.toByteArray().sha256Hex() }
+            } else apkSigners
+            if (actual.isEmpty() || actual.any { signer -> publishedSigners.none { it.equals(signer, true) } }) {
+                return Result(verdict = Verdict.PUBLISHED_SIGNER_MISMATCH, fileSha256 = fileHash)
+            }
+        }
 
         if (!expectedPackage.isNullOrEmpty() && pkg.isNotEmpty() && pkg != expectedPackage) {
             return Result(
@@ -187,3 +225,4 @@ object ApkVerifier {
     private fun ByteArray.toHex(): String =
         joinToString("") { "%02x".format(it) }
 }
+

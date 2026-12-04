@@ -109,8 +109,11 @@ fun ApkPureUpdateResponse.toAppScanResultOrNull(current: ScannedApp?): AppScanRe
         // older than the installed one. Amazon Music was offered a 26.28.2 → 25.20.0
         // "update", which would have been refused by the installer at best.
         // Version codes are integers and monotonic; version names are marketing.
+        // Equal names count as "not newer" too: per-ABI builds put the ABI in the
+        // high digits of the code, so the same release came back as an update.
         hasUpdate      = version_code > (current?.versionCode ?: 0L) &&
-            !isOlderVersionName(version_name, current?.version),
+            !isOlderVersionName(version_name, current?.version) &&
+            !com.vythera.vyxelapps.isNotNewerVersion(version_name, current?.version),
     )
 }
 

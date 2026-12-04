@@ -38,6 +38,13 @@ data class FdroidUpdate(
     val app: FdroidApp
 )
 
+internal fun compatibleFdroidPackage(packages: List<FdroidPackage>, sdk: Int, abis: Set<String>): FdroidPackage? =
+    packages.filter {it.minSdkVersion<=sdk && (it.nativecode.isEmpty() || it.nativecode.any(abis::contains))}
+        .maxByOrNull {it.versionCode}
+
+internal fun matchesFdroidSigner(installed: String, keys: List<String>): Boolean =
+    keys.isEmpty() || (installed.isNotBlank() && keys.any {it.replace(":", "").equals(installed.replace(":", ""),true)})
+
 fun FdroidUpdate.toAppScanResult(current: ScannedApp?, source: UpdaterSource, baseUrl: String, hasUpdate: Boolean = true) = AppScanResult(
     appName        = app.localized["en-US"]?.name ?: app.name,
     packageName    = app.packageName,

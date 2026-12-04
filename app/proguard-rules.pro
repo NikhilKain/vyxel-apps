@@ -42,6 +42,14 @@
     <init>(android.content.Context, androidx.work.WorkerParameters);
 }
 
+# One-time work is merged through an InputMerger that WorkManager creates by
+# class name with its no-argument constructor. WorkManager's own rule keeps the
+# class but, under R8 full mode, not that constructor, so every one-time job
+# (widget refresh, pre-download, the smart update window) failed before running.
+-keep class * extends androidx.work.InputMerger {
+    public <init>();
+}
+
 # Reflection metadata needed by Gson TypeToken and Retrofit generic parsing
 -keepattributes Signature, InnerClasses, EnclosingMethod, *Annotation*
 
@@ -70,3 +78,7 @@
 
 # Kotlin coroutines debug metadata
 -dontwarn kotlinx.coroutines.**
+
+# Credential Manager loads its Play Services provider reflectively
+-if class androidx.credentials.CredentialManager
+-keep class androidx.credentials.playservices.** { *; }

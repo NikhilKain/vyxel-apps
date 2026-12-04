@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Vyxel account Worker (account/), e.g. https://your-account-worker.example.workers.dev
+         Leave empty to hide Google sign-in and cloud backup. -->
+    <string name="account_endpoint" translatable="false"></string>
+    <!-- The *Web* OAuth client ID from Google Cloud (serverClientId / token audience). -->
+    <string name="google_web_client_id" translatable="false"></string>
+</resources>

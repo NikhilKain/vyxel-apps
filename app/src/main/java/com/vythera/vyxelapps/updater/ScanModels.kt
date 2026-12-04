@@ -17,6 +17,8 @@ val GitHubUpdaterSource  = UpdaterSource("GitHub")
 val GitLabUpdaterSource  = UpdaterSource("GitLab")
 val ApkPureUpdaterSource = UpdaterSource("APKPure")
 val AptoideUpdaterSource = UpdaterSource("Aptoide")
+/** One of the reader's own F-Droid repositories, for apps tracked from it. */
+val CustomRepoUpdaterSource = UpdaterSource("Custom repo")
 
 // ── Download link ─────────────────────────────────────────────────────────────
 
@@ -47,7 +49,8 @@ data class ScannedApp(
     val version: String,
     val versionCode: Long,
     val signature: String = "",
-    val signatureSha256: String = ""
+    val signatureSha256: String = "",
+    val installerPackage: String? = null,
 )
 
 // ── List helpers ──────────────────────────────────────────────────────────────
@@ -104,6 +107,10 @@ fun PackageInfo.toScannedApp(context: Context): ScannedApp {
         version         = versionName.orEmpty(),
         versionCode     = code,
         signature       = scanSignatureSha1(),
-        signatureSha256 = scanSignatureSha256()
+        signatureSha256 = scanSignatureSha256(),
+        installerPackage = runCatching {
+            if (Build.VERSION.SDK_INT >= 30) context.packageManager.getInstallSourceInfo(packageName).installingPackageName
+            else context.packageManager.getInstallerPackageName(packageName)
+        }.getOrNull(),
     )
 }

@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.border
 import com.vythera.vyxelapps.expressive.data.model.AppItem
 import com.vythera.vyxelapps.expressive.ui.theme.LocalVyxelAccents
 import com.vythera.vyxelapps.expressive.ui.theme.VyxelMotion

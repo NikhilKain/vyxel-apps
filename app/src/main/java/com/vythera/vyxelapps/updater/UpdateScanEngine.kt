@@ -18,9 +18,21 @@ import java.util.concurrent.TimeUnit
 class UpdateScanEngine(
     private val context: Context,
     private val githubToken: String = "",
-    private val additionalGitHubApps: List<GHApp> = emptyList()
+    private val additionalGitHubApps: List<GHApp> = emptyList(),
+    /**
+     * Packages the reader locked to one source. Only that source's answer counts for
+     * them: a newer build elsewhere is not an update to an app pinned to this store.
+     */
+    private val locks: Map<String, com.vythera.vyxelapps.expressive.data.model.SourceId> = emptyMap(),
+    private val policy: UpdatePolicy = UpdatePolicy(sourceLocks = locks),
+    /** Package to app id, for apps tracked from one of the reader's own repositories. */
+    private val customTracked: Map<String, String> = emptyMap(),
+    private val customRepos: List<com.vythera.vyxelapps.CustomRepo> = emptyList(),
+    /** Offer GitHub pre-releases as updates; the reader opts in under "Show pre-releases". */
+    private val includePrereleases: Boolean = false,
 ) {
     private val gson = Gson()
+    private companion object { const val CUSTOM_REPO_TTL = 3 * 60 * 60 * 1000L }
 
     // ── HTTP clients ──────────────────────────────────────────────────────────
 
@@ -35,6 +47,8 @@ class UpdateScanEngine(
      * the total-duration cap needed to grow.
      */
     private fun baseClient() = OkHttpClient.Builder()
+        // Follows the F-Droid mirror chosen in Settings, like every other client.
+        .addInterceptor(com.vythera.vyxelapps.expressive.core.net.NetRoutes.interceptor)
         .connectTimeout(20, TimeUnit.SECONDS)
         .callTimeout(5, TimeUnit.MINUTES)
         .readTimeout(60, TimeUnit.SECONDS)
@@ -42,6 +56,8 @@ class UpdateScanEngine(
         .build()
 
     private fun githubClient() = OkHttpClient.Builder()
+        // ETags: an unchanged release list comes back 304 and costs no quota.
+        .cache(com.vythera.vyxelapps.expressive.core.net.Net.httpCache)
         .connectTimeout(20, TimeUnit.SECONDS)
         .callTimeout(60, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
@@ -107,7 +123,7 @@ class UpdateScanEngine(
     private val appRepo       by lazy { AppScanRepository(context) }
     private val fdroidMain    by lazy { FdroidScanRepository(fdroidMainSvc,  "https://f-droid.org/repo/",            FdroidUpdaterSource) }
     private val fdroidIzzy    by lazy { FdroidScanRepository(fdroidIzzySvc,  "https://apt.izzysoft.de/fdroid/repo/", IzzyUpdaterSource) }
-    private val githubRepo    by lazy { GitHubScanRepository(githubSvc) }
+    private val githubRepo    by lazy { GitHubScanRepository(githubSvc, includePrereleases) }
     private val gitlabRepo    by lazy { GitLabScanRepository(gitlabSvc) }
     private val aptoideRepo   by lazy { AptoideScanRepository(context, aptoideSvc) }
 
@@ -128,43 +144,70 @@ class UpdateScanEngine(
      */
     private val apkPureRepo   by lazy { ApkPureScanRepository(apkPureSvc, gson) }
 
+    /**
+     * Updates for apps tracked from the reader's own F-Droid repositories.
+     *
+     * Read through the same catalog the repository's page uses, so a repository
+     * pinned to a signing fingerprint is verified here too. Android itself refuses
+     * an update signed by someone else, so no file is offered on trust alone.
+     */
+    private suspend fun customRepoUpdates(apps: List<ScannedApp>): List<AppScanResult> {
+        val api = android.os.Build.VERSION.SDK_INT
+        return apps.groupBy { customTracked.getValue(it.packageName).substringBefore(':') }.flatMap { (_, group) ->
+            val source = com.vythera.vyxelapps.expressive.data.customCatalogFor(customRepos,
+                customTracked.getValue(group.first().packageName), context.cacheDir, CUSTOM_REPO_TTL) ?: return@flatMap emptyList()
+            val catalog = runCatching { source.catalog() }.onFailure {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                Log.w("UpdateScanEngine", "Custom repository unavailable (${it.javaClass.simpleName})")
+            }.getOrNull() ?: return@flatMap emptyList()
+            val byPackage = catalog.associateBy { it.packageName }
+            group.mapNotNull { installed ->
+                val entry = byPackage[installed.packageName] ?: return@mapNotNull null
+                val link = entry.downloadUrl ?: return@mapNotNull null
+                if (entry.minSdk > api) return@mapNotNull null
+                val newer = entry.versionCode > installed.versionCode &&
+                    !com.vythera.vyxelapps.isNotNewerVersion(entry.version, installed.version)
+                AppScanResult(entry.displayName, installed.packageName, installed.version, entry.version.orEmpty(),
+                    CustomRepoUpdaterSource, entry.iconUrl.orEmpty(), ScanLink.Url(link, entry.sizeBytes),
+                    entry.changelog.orEmpty(), hasUpdate = newer)
+            }
+        }
+    }
+
     // ── Main scan function ────────────────────────────────────────────────────
 
     fun scan(): Flow<List<AppScanResult>> = flow {
         appRepo.getApps().collect { result ->
             result.onSuccess { apps ->
-                val sources = mutableListOf<Flow<List<AppScanResult>>>(
-                    fdroidMain.updates(apps).onStart { emit(emptyList()) }.catch { emit(emptyList()) },
-                    fdroidIzzy.updates(apps).onStart { emit(emptyList()) }.catch { emit(emptyList()) },
-                    githubRepo.updates(apps, additionalGitHubApps).onStart { emit(emptyList()) }.catch { emit(emptyList()) },
-                    gitlabRepo.updates(apps).onStart { emit(emptyList()) }.catch { emit(emptyList()) },
-                    aptoideRepo.updates(apps).onStart { emit(emptyList()) }.catch { emit(emptyList()) },
-                    apkPureRepo.updates(apps).onStart { emit(emptyList()) }.catch { emit(emptyList()) }
-                )
+                val eligible = apps.filter { policy.allowsPackage(it.packageName, it.installerPackage) }
+                if (eligible.isEmpty()) { emit(emptyList()); return@onSuccess }
+                // Disabled sources must not start requests, even if their old results are cached.
+                val sources = buildList<Flow<List<AppScanResult>>> {
+                    suspend fun addSource(source: UpdaterSource, updates: suspend (List<ScannedApp>) -> Flow<List<AppScanResult>>) {
+                        val id = source.catalogSource()
+                        val candidates = eligible.filter { policy.sourceLocks[it.packageName]?.let { locked -> locked == id } != false }
+                        if (id in policy.enabledSources && candidates.isNotEmpty())
+                            add(updates(candidates).onStart { emit(emptyList()) }.catch {
+                                if (it is kotlinx.coroutines.CancellationException) throw it
+                                emit(emptyList())
+                            })
+                    }
+                    addSource(FdroidUpdaterSource) { fdroidMain.updates(it) }
+                    addSource(IzzyUpdaterSource) { fdroidIzzy.updates(it) }
+                    addSource(GitHubUpdaterSource) { githubRepo.updates(it, additionalGitHubApps) }
+                    addSource(GitLabUpdaterSource) { gitlabRepo.updates(it) }
+                    addSource(AptoideUpdaterSource) { aptoideRepo.updates(it) }
+                    addSource(ApkPureUpdaterSource) { apkPureRepo.updates(it) }
+                    val fromCustom = eligible.filter { it.packageName in customTracked &&
+                        policy.sourceLocks[it.packageName]?.let { locked -> locked == com.vythera.vyxelapps.expressive.data.model.SourceId.Repos } != false }
+                    if (fromCustom.isNotEmpty()) add(flow { emit(customRepoUpdates(fromCustom)) }.onStart { emit(emptyList()) }.catch {
+                        if (it is kotlinx.coroutines.CancellationException) throw it
+                        emit(emptyList())
+                    })
+                }
+                if (sources.isEmpty()) { emit(emptyList()); return@onSuccess }
                 sources.combineFlows { all ->
-                    // Per package, keep only the entry with the highest newVersion so that
-                    // a source reporting an update always wins over one reporting "up to date"
-                    val deduped = all.flatMap { it }
-                        .groupBy { it.packageName }
-                        .values
-                        .map { entries ->
-                            entries.maxWithOrNull(Comparator { a, b ->
-                                when {
-                                    a.hasUpdate && !b.hasUpdate -> 1
-                                    !a.hasUpdate && b.hasUpdate -> -1
-                                    else -> {
-                                        val av = filterVersionTag(a.newVersion)
-                                        val bv = filterVersionTag(b.newVersion)
-                                        when {
-                                            isVersionNewer(av, bv) ->  1
-                                            isVersionNewer(bv, av) -> -1
-                                            else                   ->  0
-                                        }
-                                    }
-                                }
-                            }) ?: entries.first()
-                        }
-                    emit(deduped)
+                    emit(selectScanResults(all.flatMap { it }, policy))
                 }.collect()
             }.onFailure {
                 Log.e("UpdateScanEngine", "Error getting installed apps", it)
@@ -172,7 +215,9 @@ class UpdateScanEngine(
             }
         }
     }.catch {
+        if (it is kotlinx.coroutines.CancellationException) throw it
         Log.e("UpdateScanEngine", "Scan failed", it)
         emit(emptyList())
     }.flowOn(Dispatchers.IO)
+
 }

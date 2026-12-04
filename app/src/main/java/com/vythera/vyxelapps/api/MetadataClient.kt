@@ -1,5 +1,6 @@
 package com.vythera.vyxelapps.api
 
+import com.vythera.vyxelapps.expressive.core.net.awaitText
 import android.content.Context
 import android.util.Log
 import com.google.gson.Gson
@@ -109,6 +110,7 @@ class MetadataClient(private val context: Context, private val cdnBase: String) 
 
     suspend fun init() = withContext(Dispatchers.IO) {
         try { refreshIndex() } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             Log.w("MetadataClient", "init refresh failed: ${e.message}")
         }
     }
@@ -187,6 +189,7 @@ class MetadataClient(private val context: Context, private val cdnBase: String) 
                 else -> emptyList()
             } ?: emptyList()
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             Log.w("MetadataClient", "modules.json unavailable: ${e.message}")
             emptyList()
         }
@@ -231,6 +234,7 @@ class MetadataClient(private val context: Context, private val cdnBase: String) 
             withContext(Dispatchers.IO) { refreshIndex() }
             indexCache ?: emptyList()
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             // Offline with a stale copy on disk: serve it rather than nothing.
             Log.w("MetadataClient", "index refresh failed, using stale cache: ${e.message}")
             disk?.let { parseIndex(it).also { parsed -> indexCache = parsed } } ?: emptyList()
@@ -243,6 +247,7 @@ class MetadataClient(private val context: Context, private val cdnBase: String) 
             try {
                 fetch(url, key)
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 // Stale data beats an empty screen when the CDN is unreachable.
                 loadCache(key) ?: throw e
             }
@@ -254,27 +259,25 @@ class MetadataClient(private val context: Context, private val cdnBase: String) 
      * with a spinner up. The stored ETag also turns most refreshes into a 304
      * with no body.
      */
-    private fun fetch(url: String, key: String? = null): String {
+    private suspend fun fetch(url: String, key: String? = null): String {
         val builder = Request.Builder().url(url)
         val etag    = key?.let { prefs.getString("${it}_etag", null) }
         if (etag != null && cacheFile(key!!).exists()) {
             builder.addHeader("If-None-Match", etag)
         }
 
-        http.newCall(builder.build()).execute().use { response ->
-            if (response.code == 304 && key != null) {
-                loadCache(key)?.let { cached ->
-                    touch(key)
-                    return cached
-                }
+        val response = http.newCall(builder.build()).awaitText()
+        if (response.code == 304 && key != null) {
+            loadCache(key)?.let { cached ->
+                touch(key)
+                return cached
             }
-            if (!response.isSuccessful) throw IOException("HTTP ${response.code} for $url")
-            val body = response.body?.string() ?: throw IOException("Empty body for $url")
-            if (key != null) saveCache(key, body, response.header("ETag"))
-            return body
         }
+        if (!response.isSuccessful) throw IOException("HTTP " + response.code + " for " + url)
+        val body = response.body
+        if (key != null) saveCache(key, body, response.headers["ETag"])
+        return body
     }
-
     private fun cacheFile(key: String): File = File(cacheDir, "${key.hashCode()}.json")
 
     private fun isFresh(key: String): Boolean =

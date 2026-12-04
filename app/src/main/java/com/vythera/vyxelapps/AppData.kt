@@ -1,5 +1,8 @@
 package com.vythera.vyxelapps
 
+import com.vythera.vyxelapps.expressive.data.matches
+import com.vythera.vyxelapps.expressive.data.linkedAfterInstall
+
 import android.app.Application
 import com.vythera.vyxelapps.api.AppEntry
 import com.vythera.vyxelapps.api.MetadataManager
@@ -48,6 +51,8 @@ import retrofit2.http.Query
 import com.vythera.vyxelapps.updater.AppScanResult
 import com.vythera.vyxelapps.updater.ScanLink
 import com.vythera.vyxelapps.updater.UpdateScanEngine
+import com.vythera.vyxelapps.updater.updatePolicy
+import com.vythera.vyxelapps.expressive.ui.theme.navGlassSettings
 import java.io.File
 
 enum class AppPlatform(val label: String, val emoji: String = "", val iconRes: Int? = null) {
@@ -72,7 +77,8 @@ enum class AppSource(val label: String, val colorHex: Long) {
      * Classic UI already has an `else` branch and none of them stop compiling.
      */
     APTOIDE  ("Aptoide",     0xFFF57C00L),
-    MODULE   ("Module",      0xFF9B6BDFL)
+    MODULE   ("Module",      0xFF9B6BDFL),
+
 }
 
 data class GitHubRepo(
@@ -103,7 +109,26 @@ data class GitHubRepo(
     // entries cached before this field existed. See the nullability note on
     // InstallHistoryEntry.iconUrl for why that distinction matters.
     val apkSize: Long = 0L,
+    /**
+     * SPDX licence as the source reports it.
+     *
+     * Nullable, and it has to be: Gson allocates through Unsafe and never runs the
+     * Kotlin constructor, so an entry cached before this field existed deserialises
+     * with nothing here. A non-null type would read back as null and throw.
+     *
+     * GitHub's search response already carries this object under the same key, so
+     * live results populate it without a second request; the CDN entries and the
+     * featured pins fill it from their own licence string.
+     */
+    val license: RepoLicense? = null,
 )
+
+/** GitHub's licence object, and the shape the CDN's SPDX string is wrapped into. */
+data class RepoLicense(
+    val spdx_id: String? = null,
+    val name: String? = null,
+)
+
 /**
  * [type] is "User" or "Organization" as GitHub reports it, and it decides
  * whether [avatar_url] may stand in for an app icon.
@@ -118,23 +143,6 @@ data class RepoOwner(
     val avatar_url: String = "",
     val type: String = "",
 )
-
-/**
- * The artwork to draw for this entry, or null to fall back to a monogram.
- *
- * Never returns a personal avatar. Callers must handle null rather than showing
- * a grey box — see [VyxelAppIcon].
- */
-/**
- * Drops the entries whose package the user has hidden.
- *
- * Entries with no package id are always kept: a GitHub repo that never resolved to
- * an Android package cannot be the app someone hid, and silently dropping it would
- * make the hidden list look like it were eating unrelated results.
- */
-fun List<GitHubRepo>.withoutHidden(hidden: Set<String>): List<GitHubRepo> =
-    if (hidden.isEmpty()) this
-    else filter { repo -> repo.packageId.isBlank() || repo.packageId !in hidden }
 
 val GitHubRepo.iconUrlOrNull: String?
     get() {
@@ -283,22 +291,35 @@ data class AppSettings(
     // First-install default: M3 Expressive Light theme (seed #6750A4 · purple accent)
     val themeMode               : String  = "Light",
     val amoledBlack             : Boolean = false,
-    val liquidGlassWallpaperUri : String  = "",
-    val liquidGlassBlur         : Float   = 7f,
-    val liquidGlassEdge         : Float   = 1.0f,
-    val liquidGlassRefraction   : Float   = 1.0f,
     val liquidGlassNavBlur      : Float   = 7f,
     val liquidGlassNavEdge      : Float   = 1.0f,
     val liquidGlassNavRefraction: Float   = 1.0f,
+    // Missing in older Gson settings: null preserves the existing glass dock.
+    val liquidGlassNavEnabled   : Boolean? = null,
+    val liquidGlassNavBlurEnabled: Boolean? = null,
+    val liquidGlassNavEdgeEnabled: Boolean? = null,
+    val liquidGlassNavRefractionEnabled: Boolean? = null,
     val showPreReleases           : Boolean = false,
     val trackedApps               : List<TrackedApp> = emptyList(),
     val hasSeenOnboarding         : Boolean = false,
     val liquidGlassNavTextColor   : String  = "",
-    val cyberpunkEffects          : Boolean = true,  // CYBERPUNK: grid/scanlines/particles
-    // Which shell to render: "Classic" (this UI) or "Expressive" (M3 Expressive).
-    // Mirrored into UiStylePrefs so MainActivity can read it before the first frame.
-    val uiStyle                   : String  = "Classic"
+    /**
+     * Sources the user has switched off, by [AppSource.name].
+     *
+     * Stored as the exclusion rather than the inclusion so a source added in a
+     * later release is on by default instead of invisible to everyone who saved
+     * their settings before it existed.
+     *
+     * Nullable because Gson allocates through Unsafe: a settings blob written
+     * before this field existed leaves it null, and a non-null List type would
+     * throw on the first read. Always go through [AppSettings.isSourceOn].
+     */
+    val disabledSources           : List<String>? = null
 )
+
+/** Whether [source] should be fetched, searched and listed. */
+fun AppSettings.isSourceOn(source: AppSource): Boolean =
+    disabledSources?.contains(source.name) != true
 
 // User-editable custom theme — accent is required, extra fields override auto-derived colors
 data class CustomThemeData(
@@ -349,7 +370,14 @@ data class TrackedApp(
     val packageName : String,
     val appName     : String,
     val repoFullName: String,  // "user/repo"
-    val repoUrl     : String
+    val repoUrl     : String,
+    // Nullable metadata remains compatible with older Gson settings/backups.
+    val sourceName: String? = null,
+    val sourceAppId: String? = null,
+    val iconUrl: String? = null,
+    val latestVersion: String? = null,
+    val releaseTime: Long? = null,
+    val feedManaged: Boolean? = null,
 )
 
 data class UpdateInfo(
@@ -357,13 +385,20 @@ data class UpdateInfo(
     val repoName   : String,
     val currentTag : String,
     val latestTag  : String,
-    val changelog  : String
-)
+    val changelog  : String,
+    val ownerLogin : String? = null,
+    /** Nullable for older Gson caches. Preserve the update's source and package identity. */
+    val sourceName : String? = null,
+    val packageName : String? = null,
+) {
+    val fullName: String get() = if ('/' in repoName || ownerLogin.isNullOrBlank()) repoName else "$ownerLogin/$repoName"
+}
 
 data class SelfUpdateInfo(
     val latestVersion : String,
     val apkUrl        : String,
-    val changelog     : String
+    val changelog     : String,
+    val apkSize       : Long = 0L
 )
 
 /**
@@ -404,6 +439,8 @@ data class FeaturedPin(
     // Shown in place of "FEATURED" on the card. Keep it truthful: these slots are
     // promotion, and a store that hides that stops being trusted as a catalogue.
     val label       : String = "",
+    /** Optional wide artwork (https) for the featured card's 16:9 banner. */
+    val bannerUrl   : String = "",
     /**
      * External listing for an app Vyxel cannot install itself.
      *
@@ -433,7 +470,9 @@ data class FeaturedPin(
             apkUrl           = apkUrl,
             cdnVersion       = version,
             sourceCodeUrl    = "https://github.com/$repo",
-            packageId        = packageName
+            packageId        = packageName,
+            license          = license.takeIf { it.isNotBlank() }
+                                   ?.let { RepoLicense(spdx_id = it) }
         )
     }
 }
@@ -500,17 +539,6 @@ data class Announcement(
         }
 }
 
-// Exported/imported via Settings → Backup & Restore. Fields are nullable because
-// Gson bypasses Kotlin defaults and injects null for anything missing in the file.
-data class VyxelBackup(
-    val version        : Int  = 1,
-    val exportedAt     : Long = 0L,
-    val favourites     : List<GitHubRepo>?          = null,
-    val trackedApps    : List<TrackedApp>?          = null,
-    val customRepos    : List<CustomRepo>?          = null,
-    val installHistory : List<InstallHistoryEntry>? = null
-)
-
 // Daily-rotating home picks. `date` is "YYYY-MM-DD" — picks stay stable for a
 // calendar day even across refreshes/restarts, so the widget and app agree.
 data class TodayPicks(
@@ -524,7 +552,6 @@ data class ReadmeResponse(
     val encoding : String = ""
 )
 
-enum class LicenseVerifyState { IDLE, LOADING, SUCCESS, INVALID, ERROR_EXHAUSTED, ERROR_NETWORK }
 
 
 /**
@@ -561,7 +588,6 @@ data class UiState(
     val social                 : List<GitHubRepo>        = emptyList(),
     val cloudStorage           : List<GitHubRepo>        = emptyList(),
     val cooking                : List<GitHubRepo>        = emptyList(),
-    val platformApps           : List<GitHubRepo>        = emptyList(),
 
     // ── Root modules ────────────────────────────────────────────────────────
     //
@@ -591,9 +617,16 @@ data class UiState(
     val seeAllApps             : List<GitHubRepo>        = emptyList(),
     val seeAllPage             : Int                     = 1,
     val seeAllSource           : String?                 = null,
+    /**
+     * Why the last see-all load returned nothing, or null if it did not fail.
+     *
+     * Without this the screen said "Could not load apps" for every cause, and the
+     * commonest cause by far is GitHub's ten-searches-a-minute anonymous budget —
+     * which the reader can actually do something about, but only if told.
+     */
+    val seeAllError            : String?                 = null,
     val isLoadingSeeAll        : Boolean                 = false,
     val isLoading              : Boolean                 = false,
-    val isLoadingMore          : Boolean                 = false,
     val error                  : String?                 = null,
     val searchQuery            : String                  = "",
     val platform               : AppPlatform            = AppPlatform.ALL,
@@ -612,16 +645,13 @@ data class UiState(
     val isTranslatingRelease    : Map<Long, Boolean>      = emptyMap(),
     val notifsDismissed         : Boolean                 = false,
     val favourites             : List<GitHubRepo>        = emptyList(),
-    val githubUsername         : String                  = "",
     val installHistory         : List<InstallHistoryEntry> = emptyList(),
     val ignoredVersions        : Set<String>             = emptySet(),
     val updates                : List<UpdateInfo>        = emptyList(),
     val screenshots            : Map<Long, List<String>> = emptyMap(),
     val isCheckingUpdates      : Boolean                 = false,
-    val compareTargetRepo      : GitHubRepo?             = null,
     val isSearching            : Boolean                 = false,
     val selectedSubCategories  : Set<String>             = emptySet(),
-    val isFilterMenuOpen: Boolean = false,
     val activeSubMenuPlatform: AppPlatform? = null,
     val selectedSource  : AppSource?             = null,
     val gitlabApps      : List<GitHubRepo>        = emptyList(),
@@ -634,12 +664,10 @@ data class UiState(
     val selfUpdateDismissed : Boolean                 = false,
     val customRepos         : List<CustomRepo>        = emptyList(),
     val readmes             : Map<Long, String>       = emptyMap(),
-    val liquidGlassUnlocked : Boolean                = false,
-    val licenseKeyInput     : String                 = "",
-    val licenseVerifyState        : LicenseVerifyState     = LicenseVerifyState.IDLE,
     val multiSourceUpdates        : List<AppScanResult>    = emptyList(),
     val isMultiSourceScanning     : Boolean                = false,
     val lastScanDone              : Boolean                = false,
+    val updateScanError: String? = null,
     val trackSearchResults        : List<GitHubRepo>       = emptyList(),
     val isTrackSearching          : Boolean                = false,
     val todayPicks                : TodayPicks             = TodayPicks(),
@@ -694,6 +722,7 @@ fun translationCodeFor(language: String): String = when (language) {
     "Turkish"    -> "tr"
     "Polish"     -> "pl"
     "Swedish"    -> "sv"
+    "Vietnamese" -> "vi"
     else         -> "en"
 }
 
@@ -757,7 +786,38 @@ interface GitHubService {
 
 object RetrofitClient {
     @Volatile var authToken: String = ""
+
+    /**
+     * True once GitHub has answered 401 to a request that carried the token.
+     *
+     * The interceptor below retries such requests without credentials, which is
+     * the right call — public search and release data need no auth, so one bad
+     * token should not take GitHub offline. But the retry succeeds silently, and
+     * the result is a user who sees "token saved" next to an anonymous rate
+     * limit with nothing connecting the two. That is exactly what was reported:
+     * a saved token and 10 search requests a minute, which is the anonymous
+     * ceiling rather than the 30 a token buys.
+     *
+     * Expressive already surfaces this through its own tokenIsBad flag. This is
+     * what lets Classic say the same thing.
+     */
+    private val _tokenRejected = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val tokenRejected: kotlinx.coroutines.flow.StateFlow<Boolean> = _tokenRejected
+
+    /**
+     * Trust the token again after it changes.
+     *
+     * Without this a corrected token would keep being reported as rejected until
+     * the process restarted, which is the trap Expressive's onTokenChanged()
+     * avoids on its side.
+     */
+    fun onTokenChanged() { _tokenRejected.value = false }
     private val httpClient = OkHttpClient.Builder()
+        // Shared with the Expressive client. With it, re-checking an app whose
+        // release has not changed is a 304, which GitHub does not count against the
+        // 60-an-hour budget — without it every update check spent one request per
+        // installed GitHub app, and a phone with a few dozen ran out part-way through.
+        .cache(com.vythera.vyxelapps.expressive.core.net.Net.httpCache)
         .retryOnConnectionFailure(true)
         .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
@@ -767,9 +827,14 @@ object RetrofitClient {
         // different (IP-based) budget than the authenticated attempt it replaced.
         .addNetworkInterceptor(com.vythera.vyxelapps.api.GitHubRateLimit.interceptor)
         .addInterceptor { chain ->
-            val hasToken = authToken.isNotEmpty()
+            // Falls back to whatever the other shell has stored: a token typed into
+            // Expressive Settings used to leave this client anonymous, and the quota
+            // meter — which reads these very responses — went on reporting the
+            // unauthenticated ceiling of 10 searches a minute.
+            val effective = com.vythera.vyxelapps.api.GitHubToken.effective(authToken)
+            val hasToken = effective.isNotEmpty()
             val req = chain.request().newBuilder().apply {
-                if (hasToken) addHeader("Authorization", "Bearer $authToken")
+                if (hasToken) addHeader("Authorization", "Bearer $effective")
                 addHeader("Accept", "application/vnd.github+json")
             }.build()
             val resp = chain.proceed(req)
@@ -778,12 +843,18 @@ object RetrofitClient {
             // than letting one bad token break every GitHub request.
             if (resp.code == 401 && hasToken) {
                 resp.close()
+                _tokenRejected.value = true
                 val anonReq = chain.request().newBuilder()
                     .removeHeader("Authorization")
                     .addHeader("Accept", "application/vnd.github+json")
                     .build()
                 chain.proceed(anonReq)
-            } else resp
+            } else {
+                // A request that got through on the token proves it is still good,
+                // so a flag set by an earlier failure should not outlive it.
+                if (hasToken && resp.isSuccessful) _tokenRejected.value = false
+                resp
+            }
         }.build()
 
     val service: GitHubService = Retrofit.Builder()
@@ -1084,7 +1155,8 @@ fun AppEntry.toGitHubRepo(): GitHubRepo {
         cdnVersion    = version,
         sourceCodeUrl = sourceCode,
         // Only meaningful for the package-keyed stores; harmless elsewhere.
-        packageId     = if (source == "fdroid" || source == "izzy") pkg else ""
+        packageId     = if (source == "fdroid" || source == "izzy") pkg else "",
+        license       = license.takeIf { it.isNotBlank() }?.let { RepoLicense(spdx_id = it) }
     )
 }
 
@@ -1293,11 +1365,11 @@ object IzzyOnDroidClient {
 }
 
 // ── Preferences persistence ───────────────────────────────────────────────────
-class PreferencesManager(context: Context) {
+class PreferencesManager(private val context: Context) {
     private val prefs = context.getSharedPreferences("vyxel_prefs", Context.MODE_PRIVATE)
     private val gson  = Gson()
 
-    private val tokenPrefs = try {
+    private val tokenPrefs by lazy { try {
         val masterKey = MasterKey.Builder(context)
             .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
             .build()
@@ -1308,7 +1380,7 @@ class PreferencesManager(context: Context) {
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
-    } catch (_: Exception) { null }
+    } catch (_: Exception) { null } }
 
     private fun saveToken(token: String) =
         tokenPrefs?.edit()?.putString("github_token", token)?.apply()
@@ -1318,14 +1390,13 @@ class PreferencesManager(context: Context) {
         tokenPrefs?.getString("github_token", null)
             ?: prefs.getString("github_token_fallback", "") ?: ""
 
-    fun saveLanguageCode(code: String) = prefs.edit().putString("user_language_code", code).apply()
-
     fun saveProfile(p: UserProfile) = prefs.edit().putString("profile", gson.toJson(p)).apply()
     fun loadProfile(): UserProfile  = fromJson("profile") ?: UserProfile()
 
     fun saveSettings(s: AppSettings) {
         saveToken(s.githubToken)
         prefs.edit().putString("settings", gson.toJson(s.copy(githubToken = ""))).apply()
+        WidgetPack.refreshAll(context)
     }
     fun loadSettings(): AppSettings {
         val s = fromJson<AppSettings>("settings")
@@ -1334,7 +1405,6 @@ class PreferencesManager(context: Context) {
         return s.copy(githubToken = loadToken())
     }
 
-    fun saveTheme(t: ThemeName)  = prefs.edit().putString("theme", t.name).apply()
     fun loadTheme(): ThemeName   = try {
         ThemeName.valueOf(prefs.getString("theme", ThemeName.DARK.name)!!)
     } catch (_: Exception) { ThemeName.DARK }
@@ -1346,16 +1416,12 @@ class PreferencesManager(context: Context) {
         if (s.isEmpty()) null else Color(s.toULong())
     } catch (_: Exception) { null }
 
-    fun saveSearchPlatform(p: AppPlatform) = prefs.edit().putString("search_platform", p.name).apply()
     fun loadSearchPlatform(): AppPlatform = try {
         AppPlatform.valueOf(prefs.getString("search_platform", AppPlatform.ALL.name)!!)
     } catch (_: Exception) { AppPlatform.ALL }
 
-    fun saveSearchSubCategories(subs: Set<String>) = prefs.edit().putStringSet("search_subs", subs).apply()
     fun loadSearchSubCategories(): Set<String> = prefs.getStringSet("search_subs", emptySet()) ?: emptySet()
 
-    fun saveCustomTheme(d: CustomThemeData) =
-        prefs.edit().putString("custom_theme", gson.toJson(d)).apply()
     fun loadCustomTheme(): CustomThemeData = fromJson("custom_theme") ?: CustomThemeData()
 
     fun saveHistory(h: List<HistoryItem>) =
@@ -1367,8 +1433,6 @@ class PreferencesManager(context: Context) {
         } catch (_: Exception) { emptyList() }
     }
 
-    fun saveCategoryViews(m: Map<String, Int>) =
-        prefs.edit().putString("catviews", gson.toJson(m)).apply()
     fun loadCategoryViews(): Map<String, Int> {
         val json = prefs.getString("catviews", null) ?: return emptyMap()
         return try {
@@ -1390,16 +1454,16 @@ class PreferencesManager(context: Context) {
         } catch (_: Exception) { emptyList() }
     }
 
-    fun saveIgnoredVersions(v: Set<String>) =
-        prefs.edit().putStringSet("ignored_versions", v).apply()
     fun loadIgnoredVersions(): Set<String> =
         prefs.getStringSet("ignored_versions", emptySet()) ?: emptySet()
 
     fun saveNotifsDismissed(v: Boolean) = prefs.edit().putBoolean("notifs_dismissed", v).apply()
     fun loadNotifsDismissed(): Boolean  = prefs.getBoolean("notifs_dismissed", false)
 
-    fun saveUpdates(updates: List<UpdateInfo>) =
+    fun saveUpdates(updates: List<UpdateInfo>) {
         prefs.edit().putString("cached_updates", gson.toJson(updates)).apply()
+        WidgetPack.refreshAll(context)
+    }
     fun loadUpdates(): List<UpdateInfo> {
         val json = prefs.getString("cached_updates", null) ?: return emptyList()
         return try {
@@ -1468,6 +1532,24 @@ fun com.vythera.vyxelapps.api.AppEntry.isLikelyApp(): Boolean =
     !junkNameRegex.containsMatchIn(name) &&
     !junkDescRegex.containsMatchIn(summary)
 
+// Code hosts also index plain repositories; a few names are almost never apps.
+private val repoJunkNameRegex = Regex(
+    "(?i)^(examples?|samples?|base|template|starter|boilerplate|dotfiles|configs?|docs?|website|homepage)$|" +
+    "specification|-spec$|-sdk$|-lib$|-library$|confusion|-cases$|-workshop$"
+)
+
+private val androidSignalRegex = Regex("(?i)\\bandroid\\b|\\bapks?\\b|\\bapps?\\b|f-?droid|\\bmobile\\b|\\bphone\\b")
+
+/**
+ * Same test for the store's catalogue entries. Bare code hosts index every kind of
+ * repository, so there an entry must also say it is an app — or ship an APK.
+ */
+fun com.vythera.vyxelapps.expressive.data.model.AppItem.isLikelyApp(): Boolean =
+    !junkNameRegex.containsMatchIn(name) && !junkDescRegex.containsMatchIn(summary) &&
+    (!source.isRepoHost || (summary.isNotBlank() && !repoJunkNameRegex.containsMatchIn(name) &&
+        (downloadUrl != null || androidSignalRegex.containsMatchIn(summary) ||
+            categories.any { androidSignalRegex.containsMatchIn(it) })))
+
 // ── Smart APK detection ───────────────────────────────────────────────────────
 data class SmartInstallResult(
     val asset     : ReleaseAsset,
@@ -1476,11 +1558,16 @@ data class SmartInstallResult(
 )
 
 fun detectBestApk(assets: List<ReleaseAsset>): SmartInstallResult? {
-    val apks = assets.filter { it.isApk() }
-    if (apks.isEmpty()) return null
-    if (apks.size == 1) return SmartInstallResult(apks.first(), "Only available package")
+    val all = assets.filter { it.isApk() }
+    if (all.isEmpty()) return null
+    if (all.size == 1) return SmartInstallResult(all.first(), "Only available package")
+    // Variants a release ships alongside the real build — "universal-uncompressed",
+    // "-debug", "-legacy" — often match "universal" too, and whichever the author
+    // uploaded first used to win. LastWave offered its 87 MB raw debug build instead
+    // of the 22 MB release that way. They stay available when nothing else is.
+    val apks = all.filterNot { VARIANT_BUILD.containsMatchIn(it.name) }.ifEmpty { all }
 
-    val deviceAbis = android.os.Build.SUPPORTED_ABIS.toList()
+    val deviceAbis = android.os.Build.SUPPORTED_ABIS.orEmpty().toList()
     val abiMap = mapOf(
         "arm64-v8a"   to listOf("arm64-v8a", "arm64", "aarch64"),
         "armeabi-v7a" to listOf("armeabi-v7a", "armeabi", "armv7"),
@@ -1502,6 +1589,9 @@ fun detectBestApk(assets: List<ReleaseAsset>): SmartInstallResult? {
     val fallback = apks.maxByOrNull { it.size } ?: apks.first()
     return SmartInstallResult(fallback, "Default package", isOptimal = false)
 }
+
+private val VARIANT_BUILD =
+    Regex("debug|androidtest|unsigned|uncompressed|unminified|legacy", RegexOption.IGNORE_CASE)
 
 // Respect the "Show pre-releases" toggle. When off, hide pre-releases — but never
 // hide everything: if a repo has ONLY pre-releases (e.g. nightly-only projects),
@@ -1753,10 +1843,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var loadPage = 1
 
-    fun openCollection(collection: AppCollection) {
-        openSeeAll(collection.emoji + " " + collection.title, collection.query)
-    }
-
     private fun levenshtein(a: String, b: String): Int {
         val dp = Array(a.length + 1) { IntArray(b.length + 1) }
         for (i in 0..a.length) dp[i][0] = i
@@ -1779,193 +1865,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return words.any { levenshtein(it, q) <= allowed } ||
                 levenshtein(t.take(q.length + 2), q) <= allowed
     }
-    fun toggleFilterMenu(isOpen: Boolean) {
-        state = state.copy(isFilterMenuOpen = isOpen)
-    }
 
-    fun setSubMenuPlatform(platform: AppPlatform?) {
-        state = state.copy(activeSubMenuPlatform = platform)
-    }
+    /** Favourites as the app persists them, for account backups. */
+    fun favouritesJson(): String = Gson().toJson(state.favourites)
 
-    fun setSourceFilter(source: AppSource?) {
-        state = state.copy(selectedSource = source)
-        // Fetch on demand if the live list hasn't been loaded yet
-        when (source) {
-            AppSource.GITLAB   -> if (state.gitlabApps.isEmpty())   fetchGitLabApps()
-            AppSource.CODEBERG -> if (state.codebergApps.isEmpty()) fetchCodebergApps()
-            AppSource.FLATHUB  -> if (state.flathubApps.isEmpty())  fetchFlathubApps()
-            else               -> {}
+    /** Replaces favourites and/or custom repos from an account backup. */
+    fun applySyncedLibrary(favouritesJson: String?, customRepos: List<CustomRepo>?) {
+        favouritesJson?.let { text ->
+            val list = runCatching {
+                Gson().fromJson<List<GitHubRepo>>(text, object : TypeToken<List<GitHubRepo>>() {}.type)
+            }.getOrNull()
+            if (list != null) { state = state.copy(favourites = list); prefs.saveFavourites(list) }
         }
+        customRepos?.let { state = state.copy(customRepos = it); prefs.saveCustomRepos(it) }
     }
 
-    private fun fetchGitLabApps() = viewModelScope.launch {
-        try {
-            val apps = GitLabClient.service.searchProjects(perPage = 40).map { it.toUnifiedRepo() }
-            if (apps.isNotEmpty()) state = state.copy(gitlabApps = apps)
-        } catch (_: Exception) {}
-    }
-
-    private fun fetchCodebergApps() = viewModelScope.launch {
-        try {
-            val apps = CodebergClient.service.searchRepos(query = "android", topic = true, limit = 40).data.map { it.toUnifiedRepo() }
-            if (apps.isNotEmpty()) state = state.copy(codebergApps = apps)
-        } catch (_: Exception) {}
-    }
-
-    private fun fetchFlathubApps() = viewModelScope.launch {
-        try {
-            val hits = FlathubClient.service.getPopular().hits?.map { it.toUnifiedRepo() } ?: emptyList()
-            if (hits.isNotEmpty()) {
-                state = state.copy(flathubApps = hits)
-            } else {
-                val fallback = MetadataManager.get().search("", source = "flathub").take(50).map { it.toGitHubRepo() }
-                if (fallback.isNotEmpty()) state = state.copy(flathubApps = fallback)
-            }
-        } catch (_: Exception) {
-            try {
-                val fallback = MetadataManager.get().search("", source = "flathub").take(50).map { it.toGitHubRepo() }
-                if (fallback.isNotEmpty()) state = state.copy(flathubApps = fallback)
-            } catch (_: Exception) {}
-        }
-    }
-
-    fun openSourceBrowse(source: AppSource) {
-        val cdnKey = when (source) {
-            AppSource.FDROID   -> "fdroid"
-            AppSource.GITLAB   -> "gitlab"
-            AppSource.CODEBERG -> "codeberg"
-            AppSource.FLATHUB  -> "flathub"
-            AppSource.WINGET   -> "winget"
-            AppSource.GITHUB   -> "github"
-            AppSource.IZZY     -> "izzy"
-            else               -> null
-        }
-        if (cdnKey != null) {
-            // Show whatever we already loaded on the home screen instantly
-            val preloaded = when (source) {
-                AppSource.FDROID   -> state.fdroidApps
-                AppSource.GITLAB   -> state.gitlabApps
-                AppSource.CODEBERG -> state.codebergApps
-                AppSource.FLATHUB  -> state.flathubApps
-                AppSource.WINGET   -> state.wingetApps
-                AppSource.IZZY     -> state.izzyApps
-                AppSource.GITHUB   -> (state.trending + state.media + state.tools + state.games +
-                                       state.browsers + state.productivity + state.security + state.devtools +
-                                       state.photoVideo + state.music + state.finance + state.education +
-                                       state.fitness + state.artDesign + state.news + state.social +
-                                       state.cloudStorage + state.cooking).distinctBy { it.id }
-                else               -> emptyList()
-            }
-            state = state.copy(
-                seeAllTitle     = "${source.label} Apps",
-                seeAllApps      = preloaded,
-                seeAllQuery     = "",
-                seeAllPage      = 1,
-                seeAllSource    = cdnKey,
-                isLoadingSeeAll = true
-            )
-            viewModelScope.launch {
-                val mutex = Mutex()
-                val seen  = preloaded.map { it.id }.toHashSet()
-
-                suspend fun mergeSource(apps: List<GitHubRepo>) {
-                    val fresh = apps.filter { seen.add(it.id) }
-                    if (fresh.isEmpty()) return
-                    state = state.copy(
-                        seeAllApps      = (state.seeAllApps + fresh).sortedByDescending { it.stargazers_count },
-                        isLoadingSeeAll = false
-                    )
-                }
-
-                // CDN and live API fire simultaneously; first to return updates the UI
-                val j1 = launch {
-                    try {
-                        val result = MetadataManager.get().browseSource(cdnKey, 1)
-                        mutex.withLock { mergeSource(result.apps.map { it.toGitHubRepo() }) }
-                    } catch (_: Exception) {}
-                }
-                val j2 = when (source) {
-                    AppSource.GITLAB -> launch {
-                        try {
-                            val projects = GitLabClient.service.searchProjects(perPage = 30)
-                            mutex.withLock { mergeSource(projects.map { it.toUnifiedRepo() }) }
-                        } catch (_: Exception) {}
-                    }
-                    AppSource.CODEBERG -> launch {
-                        try {
-                            val repos = CodebergClient.service.searchRepos(query = "android", topic = true, limit = 30).data
-                            mutex.withLock { mergeSource(repos.map { it.toUnifiedRepo() }) }
-                        } catch (_: Exception) {}
-                    }
-                    // Flathub: live API as fallback
-                    AppSource.FLATHUB -> launch {
-                        try {
-                            val apps = FlathubClient.service.getPopular().hits
-                                ?.map { it.toUnifiedRepo() } ?: emptyList()
-                            mutex.withLock { mergeSource(apps) }
-                        } catch (_: Exception) {
-                            // last-ditch: filter global CDN index
-                            try {
-                                val hits = MetadataManager.get().search("", source = "flathub")
-                                    .take(50).map { it.toGitHubRepo() }
-                                mutex.withLock { mergeSource(hits) }
-                            } catch (_: Exception) {}
-                        }
-                    }
-                    // Winget/F-Droid: global CDN index filtered by source
-                    AppSource.WINGET, AppSource.FDROID -> launch {
-                        try {
-                            val hits = MetadataManager.get().search("", source = cdnKey)
-                                .take(50).map { it.toGitHubRepo() }
-                            mutex.withLock { mergeSource(hits) }
-                        } catch (_: Exception) {}
-                    }
-                    // GitHub: live API fallback (uses user's token for 5000/hr)
-                    AppSource.GITHUB -> launch {
-                        try {
-                            val items = RetrofitClient.service.searchRepos(
-                                "topic:android stars:>100", perPage = 30
-                            ).items.map { it.copy(source = AppSource.GITHUB) }
-                            mutex.withLock { mergeSource(items) }
-                        } catch (_: Exception) {}
-                    }
-                    // IzzyOnDroid: stream directly from F-Droid index (CDN fallback)
-                    AppSource.IZZY -> launch {
-                        try {
-                            val apps = IzzyOnDroidClient.getApps(100)
-                            mutex.withLock { mergeSource(apps) }
-                        } catch (_: Exception) {}
-                    }
-                    else -> null
-                }
-                j1.join(); j2?.join()
-                // Guarantee spinner always stops and falls back to preloaded if nothing arrived
-                state = state.copy(
-                    seeAllApps      = if (state.seeAllApps.isEmpty()) preloaded else state.seeAllApps,
-                    isLoadingSeeAll = false
-                )
-            }
-        } else {
-            openSeeAll(source.label, "topic:android stars:>50")
-        }
-    }
-
-    private fun loadMoreCdnSource(cdnKey: String) {
-        if (state.isLoadingSeeAll) return
-        val next = state.seeAllPage + 1
-        viewModelScope.launch {
-            state = state.copy(isLoadingSeeAll = true)
-            try {
-                val result = MetadataManager.get().browseSource(cdnKey, next)
-                state = state.copy(
-                    seeAllApps      = state.seeAllApps + result.apps.map { it.toGitHubRepo() },
-                    seeAllPage      = next,
-                    isLoadingSeeAll = false
-                )
-            } catch (_: Exception) {
-                state = state.copy(isLoadingSeeAll = false)
-            }
-        }
+    /**
+     * Adds restored install history, only for apps actually on this phone (the rest
+     * are offered as restorable instead) and never replacing an entry already here.
+     */
+    fun mergeInstallHistory(entries: List<InstallHistoryEntry>, installedHere: Set<String>) {
+        val have = state.installHistory.mapTo(HashSet()) { it.packageName }
+        val add = entries.filter { it.packageName in installedHere && it.packageName !in have }
+        if (add.isEmpty()) return
+        val updated = state.installHistory + add
+        state = state.copy(installHistory = updated)
+        prefs.saveInstallHistory(updated)
     }
 
     fun toggleFavourite(repo: GitHubRepo) {
@@ -1975,8 +1900,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         state = state.copy(favourites = newFav)
         prefs.saveFavourites(newFav)
     }
-
-    fun setGithubUsername(name: String) { state = state.copy(githubUsername = name) }
 
     fun addCustomRepo(repo: CustomRepo) {
         val updated = state.customRepos + repo
@@ -1988,58 +1911,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val updated = state.customRepos.filter { it.id != id }
         state = state.copy(customRepos = updated)
         prefs.saveCustomRepos(updated)
-    }
-
-    fun openCustomRepoBrowse(repo: CustomRepo) {
-        val parsed   = try { Uri.parse(repo.url.trim()) } catch (_: Exception) { null }
-        val host     = parsed?.host?.lowercase() ?: ""
-        val segments = parsed?.pathSegments?.filter { it.isNotBlank() } ?: emptyList()
-        when {
-            // github.com/owner/reponame — single repo
-            (host == "github.com" || host == "www.github.com") && segments.size >= 2 -> {
-                val owner    = segments[0]
-                val repoName = segments[1]
-                openSeeAll(repo.name, "repo:$owner/$repoName")
-            }
-            // github.com/username — user or org repos
-            (host == "github.com" || host == "www.github.com") && segments.size == 1 -> {
-                openSeeAll(repo.name, "user:${segments[0]}")
-            }
-            // gitlab.com — search their API
-            host.contains("gitlab.com") -> {
-                state = state.copy(
-                    seeAllTitle = repo.name, seeAllApps = emptyList(),
-                    seeAllQuery = "", seeAllPage = 1, seeAllSource = null,
-                    isLoadingSeeAll = true
-                )
-                viewModelScope.launch {
-                    try {
-                        val q = segments.lastOrNull() ?: repo.name
-                        val hits = safeApi { GitLabClient.service.searchProjects(query = q, perPage = 30) }
-                            ?: emptyList()
-                        state = state.copy(seeAllApps = hits.map { it.toUnifiedRepo() }, isLoadingSeeAll = false)
-                    } catch (_: Exception) { state = state.copy(isLoadingSeeAll = false) }
-                }
-            }
-            // codeberg.org — search their API
-            host.contains("codeberg.org") -> {
-                state = state.copy(
-                    seeAllTitle = repo.name, seeAllApps = emptyList(),
-                    seeAllQuery = "", seeAllPage = 1, seeAllSource = null,
-                    isLoadingSeeAll = true
-                )
-                viewModelScope.launch {
-                    try {
-                        val q = segments.lastOrNull() ?: repo.name
-                        val hits = safeApi { CodebergClient.service.searchRepos(query = q, limit = 30) }
-                            ?.data?.map { it.toUnifiedRepo() } ?: emptyList()
-                        state = state.copy(seeAllApps = hits, isLoadingSeeAll = false)
-                    } catch (_: Exception) { state = state.copy(isLoadingSeeAll = false) }
-                }
-            }
-            // fallback — GitHub search by name
-            else -> openSeeAll(repo.name, repo.name)
-        }
     }
 
     private val ctx   = app.applicationContext
@@ -2064,17 +1935,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     val installStates = mutableStateMapOf<Long, InstallState>()
 
+    var initialized by mutableStateOf(false)
+        private set
+    var initializationError by mutableStateOf<String?>(null)
+        private set
+
     init {
+        viewModelScope.launch {
+        try {
+        val restored = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val loadedSettings = prefs.loadSettings()
-        // The premium skins are not part of the open-core build, so a stored
-        // selection naming one — from Auto Backup, or from a previous install of the
-        // paid build — has nothing to render and falls back to Light.
-        val savedSettings  = if (loadedSettings.themeMode in PREMIUM_THEME_MODES) {
+        // Themes from the official build's premium skins are not in the open core;
+        // settings restored from such a build fall back to the Light default.
+        val savedSettings  = if (loadedSettings.themeMode in setOf("Liquid Glass Light", "Liquid Glass Dark", "Neon Punk", "Cyberpunk"))
             loadedSettings.copy(themeMode = "Light").also { prefs.saveSettings(it) }
-        } else loadedSettings
+        else loadedSettings
         RetrofitClient.authToken = savedSettings.githubToken
+        com.vythera.vyxelapps.api.GitHubToken.publish(savedSettings.githubToken)
         MetadataManager.init(ctx)
-        state = state.copy(
+        state.copy(
             settings           = savedSettings,
             profile            = prefs.loadProfile(),
             history            = prefs.loadHistory(),
@@ -2085,23 +1964,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             categoryViewCounts = prefs.loadCategoryViews(),
             installHistory     = prefs.loadInstallHistory(),
             ignoredVersions    = prefs.loadIgnoredVersions(),
-            updates            = prefs.loadUpdates(),
+            updates            = emptyList(),
+            multiSourceUpdates = com.vythera.vyxelapps.updater.InstalledUpdateScanner.cached(ctx),
             notifsDismissed    = prefs.loadNotifsDismissed(),
             platform           = prefs.loadSearchPlatform(),
             selectedSubCategories = prefs.loadSearchSubCategories(),
             customRepos         = prefs.loadCustomRepos(),
-            liquidGlassUnlocked = false,
             recentSearches      = prefs.loadRecentSearches()
         )
+        }
+        state = restored.copy(hiddenPackages=state.hiddenPackages)
+        initialized = true
         viewModelScope.launch {
             try { MetadataManager.get().init() } catch (_: Exception) {}
         }
+        repairInstallHistory()
         reconstructInstallStatesFromHistory()
+        pruneStaleUpdates()
         computeTodayPicks()   // restores today's cached picks instantly
         loadAll()
         checkSelfUpdate()
         fetchAnnouncement()
         fetchFeaturedPins()
+        } catch(error: Exception) {
+            if(error is kotlinx.coroutines.CancellationException) throw error
+            initializationError = "Your saved settings could not be opened. Restart Vyxel to try again."
+            android.util.Log.e("VyxelStartup","Saved-state restore failed",error)
+        }
+        }
     }
 
     /**
@@ -2290,6 +2180,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The shared hidden-apps store, written by whichever shell the user is in. */
     private val sharedSettings =
         com.vythera.vyxelapps.expressive.data.SettingsStore(ctx)
+    private var activeUpdatePolicy = com.vythera.vyxelapps.updater.UpdatePolicy()
+
+    /** Also applies to old disk caches and to a scan already running when a choice changes. */
+    private fun applyUpdatePreferences() {
+        val policy = activeUpdatePolicy
+        val releases = state.updates.filter { update ->
+            val item = update.toAppItem(state.installHistory)
+            val scan = state.multiSourceUpdates.firstOrNull { it.packageName == item.packageName && it.newVersion == item.version }
+            if (scan != null) policy.allows(scan, installedSnapshot?.get(scan.packageName)?.installerPackage)
+            else policy.allows(item, installedSnapshot?.get(item.packageName)?.installerPackage)
+        }
+        val scans = state.multiSourceUpdates.filter { result ->
+            policy.allows(result, installedSnapshot?.get(result.packageName)?.installerPackage)
+        }
+        if (releases != state.updates || scans != state.multiSourceUpdates) {
+            state = state.copy(updates = releases, multiSourceUpdates = scans)
+            prefs.saveUpdates(releases)
+            com.vythera.vyxelapps.updater.InstalledUpdateScanner.save(ctx, scans)
+            TodayWidgetProvider.refreshAll(ctx)
+        }
+    }
 
     init {
         viewModelScope.launch { warmSearchCache() }
@@ -2297,9 +2208,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Follows the store rather than reading it once, so a hide performed in the
         // Expressive shell takes effect here without a restart.
         viewModelScope.launch {
+            var previous: com.vythera.vyxelapps.updater.UpdatePolicy? = null
             sharedSettings.settings.collect { settings ->
                 if (settings.hiddenPackages != state.hiddenPackages) {
                     state = state.copy(hiddenPackages = settings.hiddenPackages)
+                }
+                sourceLocks = settings.sourceLocks
+                val next = settings.updatePolicy()
+                val old = previous
+                previous = next
+                activeUpdatePolicy = next
+                if (old != null && old.preferredSource != next.preferredSource) {
+                    state = state.copy(updates = emptyList(), multiSourceUpdates = emptyList(), lastScanDone = false)
+                    prefs.saveUpdates(emptyList())
+                    com.vythera.vyxelapps.updater.InstalledUpdateScanner.save(ctx, emptyList())
+                    TodayWidgetProvider.refreshAll(ctx)
+                }
+                applyUpdatePreferences()
+                if (old != null && old != next) {
+                    // A posted digest can contain a version the user just suppressed.
+                    (ctx.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).cancel(2024)
+                    val widened = (next.enabledSources - old.enabledSources).isNotEmpty() ||
+                        (old.excludedPackages - next.excludedPackages).isNotEmpty() ||
+                        (old.skippedVersions - next.skippedVersions).isNotEmpty() ||
+                        (old.excludePlayApps && !next.excludePlayApps) || old.sourceLocks != next.sourceLocks ||
+                        old.preferredSource != next.preferredSource
+                    if (widened) scanAllApps()
                 }
             }
         }
@@ -2500,13 +2434,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             .filter { !requireApk || it.apkUrl.endsWith(".apk", ignoreCase = true) }
                     } catch (_: Exception) { emptyList() }
 
-                // Non-critical sources: update state independently as each finishes
-                launch { val gl = cdnSource("gitlab"); if (isActive && gl.isNotEmpty()) state = state.copy(gitlabApps = gl) }
-                launch { val cb = cdnSource("codeberg"); if (isActive && cb.isNotEmpty()) state = state.copy(codebergApps = cb) }
-                launch { val fd = cdnSource("fdroid", requireApk = true); if (isActive && fd.isNotEmpty()) state = state.copy(fdroidApps = fd) }
-                launch { val fh = cdnSource("flathub"); if (isActive && fh.isNotEmpty()) state = state.copy(flathubApps = fh) }
-                launch { val wg = cdnSource("winget"); if (isActive && wg.isNotEmpty()) state = state.copy(wingetApps = wg) }
-                launch { val iz = cdnSource("izzy", requireApk = true); if (isActive && iz.isNotEmpty()) state = state.copy(izzyApps = iz) }
+                // Non-critical sources: update state independently as each finishes.
+                // A source the user has switched off is neither fetched nor kept.
+                val on = state.settings
+                if (on.isSourceOn(AppSource.GITLAB))
+                    launch { val gl = cdnSource("gitlab"); if (isActive && gl.isNotEmpty()) state = state.copy(gitlabApps = gl) }
+                else state = state.copy(gitlabApps = emptyList())
+                if (on.isSourceOn(AppSource.CODEBERG))
+                    launch { val cb = cdnSource("codeberg"); if (isActive && cb.isNotEmpty()) state = state.copy(codebergApps = cb) }
+                else state = state.copy(codebergApps = emptyList())
+                if (on.isSourceOn(AppSource.FDROID))
+                    launch { val fd = cdnSource("fdroid", requireApk = true); if (isActive && fd.isNotEmpty()) state = state.copy(fdroidApps = fd) }
+                else state = state.copy(fdroidApps = emptyList())
+                if (on.isSourceOn(AppSource.FLATHUB))
+                    launch { val fh = cdnSource("flathub"); if (isActive && fh.isNotEmpty()) state = state.copy(flathubApps = fh) }
+                else state = state.copy(flathubApps = emptyList())
+                if (on.isSourceOn(AppSource.WINGET))
+                    launch { val wg = cdnSource("winget"); if (isActive && wg.isNotEmpty()) state = state.copy(wingetApps = wg) }
+                else state = state.copy(wingetApps = emptyList())
+                if (on.isSourceOn(AppSource.IZZY))
+                    launch { val iz = cdnSource("izzy", requireApk = true); if (isActive && iz.isNotEmpty()) state = state.copy(izzyApps = iz) }
+                else state = state.copy(izzyApps = emptyList())
                 launch {
                     val nl = cdnSource("newly-launched")
                     if (isActive && nl.isNotEmpty()) state = state.copy(newlyLaunched = nl)
@@ -2694,79 +2642,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         state = state.copy(recommendations = recs)
     }
 
-    fun trackCategory(category: String) {
-        val counts = state.categoryViewCounts.toMutableMap()
-        counts[category] = (counts[category] ?: 0) + 1
-        state = state.copy(categoryViewCounts = counts)
-        prefs.saveCategoryViews(counts)
-        updateRecommendations()
-    }
-
-    fun loadMoreTrending() {
-        if (state.isLoadingMore) return
-        val next = state.trendingPage + 1
-        viewModelScope.launch {
-            state = state.copy(isLoadingMore = true)
-            try {
-                val more = RetrofitClient.service.searchRepos("topic:android apk stars:>500", perPage = 20, page = next)
-                state = state.copy(
-                    trending      = state.trending + more.items.filter { it.isLikelyApp() },
-                    trendingPage  = next,
-                    isLoadingMore = false
-                )
-            } catch (_: Exception) { state = state.copy(isLoadingMore = false) }
-        }
-    }
-
-    fun setPlatform(p: AppPlatform) {
-        val platformChanged = p != state.platform
-        val newSubs = if (platformChanged) emptySet() else state.selectedSubCategories
-        state = state.copy(platform = p, selectedSubCategories = newSubs)
-        prefs.saveSearchPlatform(p)
-        if (platformChanged) prefs.saveSearchSubCategories(emptySet())
-        if (p != AppPlatform.ALL) loadPlatformApps(p)
-        onSearch(state.searchQuery)
-    }
-
-    fun clearSearchFilter() {
-        state = state.copy(platform = AppPlatform.ALL, selectedSubCategories = emptySet())
-        prefs.saveSearchPlatform(AppPlatform.ALL)
-        prefs.saveSearchSubCategories(emptySet())
-        onSearch(state.searchQuery)
-    }
-
-    fun toggleSubCategory(sub: String) {
-        val current = state.selectedSubCategories
-        val updated = if (current.contains(sub)) current - sub else current + sub
-        state = state.copy(selectedSubCategories = updated)
-        prefs.saveSearchSubCategories(updated)
-        onSearch(state.searchQuery)
-    }
-
-    private fun loadPlatformApps(platform: AppPlatform) {
-        platformJob?.cancel()
-        platformJob = viewModelScope.launch {
-            state = state.copy(isLoading = true, error = null, platformApps = emptyList())
-            val q = when (platform) {
-                AppPlatform.ANDROID -> "topic:android apk stars:>200"
-                AppPlatform.WINDOWS -> "topic:windows stars:>200"
-                AppPlatform.LINUX   -> "topic:linux stars:>200"
-                AppPlatform.TV      -> "topic:android-tv stars:>30"
-                AppPlatform.IOS     -> "topic:ios stars:>30"
-                else                -> return@launch
-            }
-            try {
-                val r = RetrofitClient.service.searchRepos(q, perPage = 30)
-                state = state.copy(platformApps = r.items, isLoading = false)
-            } catch (e: Exception) {
-                state = state.copy(
-                    isLoading = false,
-                    error     = "Could not load ${platform.label} apps. Check your connection."
-                )
-            }
-        }
-    }
-
     // Recognise a pasted GitHub URL or a bare "owner/repo" so we can resolve it
     // directly — GitHub's search endpoint returns nothing for a full repo path.
     private fun parseOwnerRepo(input: String): Pair<String, String>? {
@@ -2807,41 +2682,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ── Backup & restore ──────────────────────────────────────────────────────
-    fun exportBackupJson(): String = Gson().toJson(VyxelBackup(
-        exportedAt     = System.currentTimeMillis(),
-        favourites     = state.favourites,
-        trackedApps    = state.settings.trackedApps,
-        customRepos    = state.customRepos,
-        installHistory = state.installHistory
-    ))
-
-    // Merges (never replaces) the backup into current data, so importing an old
-    // file can't wipe anything added since. Returns false for unreadable files.
-    fun importBackupJson(json: String): Boolean {
-        return try {
-            val b = Gson().fromJson(json, VyxelBackup::class.java) ?: return false
-            if (b.version < 1) return false
-            val favs    = (state.favourites + b.favourites.orEmpty()).distinctBy { it.id }
-            val tracked = (state.settings.trackedApps + b.trackedApps.orEmpty())
-                .distinctBy { it.packageName }
-            val repos   = (state.customRepos + b.customRepos.orEmpty()).distinctBy { it.url }
-            val hist    = (state.installHistory + b.installHistory.orEmpty())
-                .distinctBy { "${it.repoId}:${it.tagName}" }
-            val newSettings = state.settings.copy(trackedApps = tracked)
-            state = state.copy(
-                favourites     = favs,
-                customRepos    = repos,
-                installHistory = hist,
-                settings       = newSettings
-            )
-            prefs.saveFavourites(favs)
-            prefs.saveCustomRepos(repos)
-            prefs.saveInstallHistory(hist)
-            prefs.saveSettings(newSettings)
-            reconstructInstallStatesFromHistory()
-            true
-        } catch (_: Exception) { false }
-    }
 
     fun onSearch(q: String) {
         state = state.copy(searchQuery = q)
@@ -2897,7 +2737,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             else emptyList()
         }
 
-        state = state.copy(searchResults = localMatches, isSearching = q.isNotBlank())
+        val enabledMatches =
+            localMatches.filter { it.source == null || state.settings.isSourceOn(it.source) }
+        state = state.copy(searchResults = enabledMatches, isSearching = q.isNotBlank())
 
         if (q.isBlank()) return  // live API only fires with text; platform filter uses local data above
 
@@ -2905,11 +2747,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         searchJob = viewModelScope.launch {
             delay(120)
             val mutex = Mutex()
-            val seen  = localMatches.map { it.id }.toHashSet()
+            val seen  = enabledMatches.map { it.id }.toHashSet()
 
             // Merges new results into state; must be called inside mutex.withLock
             suspend fun merge(newItems: List<GitHubRepo>) {
-                val fresh = newItems.filter { seen.add(it.id) }
+                val fresh = newItems
+                    .filter { it.source == null || state.settings.isSourceOn(it.source) }
+                    .filter { seen.add(it.id) }
                 if (fresh.isEmpty()) return
                 state = state.copy(
                     searchResults = (state.searchResults + fresh).rankByRelevance(q)
@@ -2951,6 +2795,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // shells answer the query the same way instead of Classic being the one
             // that cannot find anything from Play.
             val j8 = launch {
+                if (!state.settings.isSourceOn(AppSource.APTOIDE)) return@launch
                 try {
                     val hits = com.vythera.vyxelapps.expressive.data.source
                         .AptoideSource().search(qt)
@@ -2997,6 +2842,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * A failed search, in words the reader can act on.
+     *
+     * GitHub answers an over-budget search with 403, and anonymously that budget is
+     * ten searches a minute — low enough that tapping three chips in a row can spend
+     * it. Reporting that as "could not load" sent people looking for a bug in the
+     * app; naming the limit points at the fix, which is a token.
+     */
+    private fun seeAllFailure(e: Exception): String = when {
+        e is retrofit2.HttpException && (e.code() == 403 || e.code() == 429) ->
+            if (state.settings.githubToken.isBlank())
+                "GitHub allows only 10 searches a minute without a token. " +
+                    "Add one in Settings, or wait a minute and retry."
+            else
+                "GitHub's search limit is spent for now. Try again in a minute."
+        e is java.io.IOException -> "No connection. Check your network and retry."
+        else -> "Could not load apps."
+    }
+
     fun openSeeAll(title: String, query: String) {
         state = state.copy(
             seeAllTitle     = title,
@@ -3004,34 +2868,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             seeAllApps      = emptyList(),
             seeAllPage      = 1,
             seeAllSource    = null,
+            seeAllError     = null,
             isLoadingSeeAll = true
         )
         viewModelScope.launch {
             try {
                 val r = RetrofitClient.service.searchRepos(query, perPage = 30, page = 1)
-                state = state.copy(seeAllApps = r.items, isLoadingSeeAll = false)
-            } catch (e: Exception) {
-                state = state.copy(isLoadingSeeAll = false)
-            }
-        }
-    }
-
-    fun loadMoreSeeAll() {
-        val cdnKey = state.seeAllSource
-        if (cdnKey != null) { loadMoreCdnSource(cdnKey); return }
-        if (state.isLoadingSeeAll || state.seeAllQuery.isEmpty()) return
-        val next = state.seeAllPage + 1
-        viewModelScope.launch {
-            state = state.copy(isLoadingSeeAll = true)
-            try {
-                val r = RetrofitClient.service.searchRepos(state.seeAllQuery, perPage = 30, page = next)
                 state = state.copy(
-                    seeAllApps      = state.seeAllApps + r.items,
-                    seeAllPage      = next,
-                    isLoadingSeeAll = false
+                    seeAllApps = r.items,
+                    seeAllError = null,
+                    isLoadingSeeAll = false,
                 )
-            } catch (_: Exception) {
-                state = state.copy(isLoadingSeeAll = false)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                state = state.copy(isLoadingSeeAll = false, seeAllError = seeAllFailure(e))
             }
         }
     }
@@ -3043,28 +2893,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val newH     = listOf(HistoryItem(repo)) + filtered
         state = state.copy(history = newH); prefs.saveHistory(newH)
     }
-    fun clearHistory() { state = state.copy(history = emptyList()); prefs.saveHistory(emptyList()) }
 
-    fun setTheme(t: ThemeName)          { state = state.copy(themeName = t); prefs.saveTheme(t) }
     fun setAccentColor(c: Color?)       { state = state.copy(accentColor = c); prefs.saveAccentColor(c) }
-    fun setCustomTheme(d: CustomThemeData) { state = state.copy(customTheme = d); prefs.saveCustomTheme(d) }
-
-    fun setLicenseKeyInput(v: String) {
-        state = state.copy(licenseKeyInput = v, licenseVerifyState = LicenseVerifyState.IDLE)
-    }
-
-    /**
-     * No-op in the open-core build.
-     *
-     * Licence verification and the entitlement service belong to the paid build.
-     * The entry point is kept so the settings path compiles unchanged, and it
-     * reports INVALID rather than pretending to succeed — there is nothing here to
-     * unlock, and a build that answered "unlocked" would be lying to the user.
-     */
-    fun verifyLicenseKey() {
-        state = state.copy(licenseVerifyState = LicenseVerifyState.INVALID)
-    }
-
 
     private fun allLoadedRepos() = (state.trending + state.media + state.tools + state.games +
         state.browsers + state.productivity + state.security + state.devtools +
@@ -3104,12 +2934,44 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var navSettingsSaveJob: kotlinx.coroutines.Job? = null
+
+    /** Immediate visual response, one disk write after a drag settles. */
+    fun updateNavGlass(change: (com.vythera.vyxelapps.expressive.ui.theme.NavGlassSettings) -> com.vythera.vyxelapps.expressive.ui.theme.NavGlassSettings) {
+        val next=change(state.settings.navGlassSettings()).applyTo(state.settings)
+        if(next==state.settings) return
+        state=state.copy(settings=next)
+        navSettingsSaveJob?.cancel()
+        navSettingsSaveJob=viewModelScope.launch {
+            kotlinx.coroutines.delay(180)
+            prefs.saveSettings(state.settings)
+            navSettingsSaveJob=null
+        }
+    }
+
+    fun flushNavGlassSettings() {
+        if(navSettingsSaveJob!=null) {
+            navSettingsSaveJob?.cancel();navSettingsSaveJob=null
+            prefs.saveSettings(state.settings)
+        }
+    }
+
     fun updateSettings(s: AppSettings)  {
+        navSettingsSaveJob?.cancel();navSettingsSaveJob=null
         val languageChanged = s.language != state.settings.language
         val tokenChanged    = s.githubToken != state.settings.githubToken
         state = state.copy(settings = s)
         if (languageChanged) state = state.copy(translatedDescriptions = emptyMap(), translatedReadmes = emptyMap())
+        val previousToken = RetrofitClient.authToken
         RetrofitClient.authToken = s.githubToken
+        if (s.githubToken.isNotBlank()) {
+            com.vythera.vyxelapps.api.GitHubToken.publish(s.githubToken)
+        } else if (tokenChanged) {
+            com.vythera.vyxelapps.api.GitHubToken.withdraw(previousToken)
+        }
+        // A replaced token deserves a clean slate: without this, a corrected token
+        // would still be reported as rejected until the process restarted.
+        if (tokenChanged) RetrofitClient.onTokenChanged()
         // The stored readings describe the budget the *old* token had — 60/hour
         // anonymous against 5000 authenticated. Keeping them would show a ceiling the
         // user no longer has; they refill on the next request either way.
@@ -3117,8 +2979,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         prefs.saveSettings(s)
     }
 
-    fun fetchRelease(repo: GitHubRepo) {
-        if (installStates[repo.id]?.release != null) return
+    private val releaseFetchedAt = mutableMapOf<Long,Long>()
+    fun fetchRelease(repo: GitHubRepo, force: Boolean = false) {
+        if (installStates[repo.id]?.isLoadingRelease == true) return
+        if (!force && installStates[repo.id]?.release != null &&
+            System.currentTimeMillis() - (releaseFetchedAt[repo.id] ?: 0L) < 60_000L) return
+        releaseFetchedAt[repo.id] = System.currentTimeMillis()
         viewModelScope.launch {
             // ── F-Droid & IzzyOnDroid: resolve every published version from the
             // F-Droid packages API into a full release list. ─────────────────────
@@ -3418,7 +3284,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         })
     }
 
-    fun downloadAndInstall(repo: GitHubRepo, asset: ReleaseAsset) {
+    /**
+     * Downloads, verifies and installs one release asset.
+     *
+     * [chosenByHand] is set when the reader picked this file from the release's list
+     * themselves. Releases can carry different editions of an app under different
+     * package names — a fork's drop-in build and its "Plus" build — and the listing
+     * only knows one of them, so the "this file installs the listing's package" check
+     * would refuse the edition the reader deliberately chose. The signature check is
+     * unaffected: Android still refuses an update signed by a different key.
+     */
+    fun downloadAndInstall(repo: GitHubRepo, asset: ReleaseAsset, chosenByHand: Boolean = false) {
         // An APK fetched over plain HTTP can be swapped in flight by anything on
         // the path; there is no recovering from that after the fact.
         if (!asset.browser_download_url.startsWith("https://", ignoreCase = true)) {
@@ -3458,7 +3334,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
                 updateInstall(repo.id) { copy(downloadProgress = null, isVerifying = true) }
                 val check = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    ApkVerifier.verify(ctx, outFile, expectedPackageFor(repo))
+                    ApkVerifier.verify(ctx, outFile, if (chosenByHand) null else expectedPackageFor(repo))
                 }
                 val pkg = check.packageName.takeIf { it.isNotEmpty() }
 
@@ -3485,7 +3361,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         downloadId       = null,
                         isVerifying      = false,
                         verification     = check,
-                        packageName      = pkg ?: packageName
+                        // A hand-picked edition is not what the listing installs by
+                        // default, so it does not become the package later automatic
+                        // installs are checked against.
+                        packageName      = if (chosenByHand) packageName else pkg ?: packageName
                     )
                 }
 
@@ -3531,7 +3410,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             updateInstall(repo.id) { copy(downloadProgress = 0f, error = null, repo = repo) }
             try {
                 val dm  = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                val req = DownloadManager.Request(Uri.parse(asset.browser_download_url))
+                val req = DownloadManager.Request(Uri.parse(com.vythera.vyxelapps.expressive.core.net.NetRoutes.rewrite(asset.browser_download_url)))
                     .setTitle("Downloading ${repo.name}").setDescription("Saved to Downloads")
                     .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                     .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, asset.name)
@@ -3616,61 +3495,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun refreshInstall(id: Long) {
-        val pkg = installStates[id]?.packageName ?: return
-        updateInstall(id) { copy(isInstalled = installed(pkg)) }
-    }
-
-    fun translateDescription(repo: GitHubRepo) {
-        val desc   = repo.description ?: return
-        val readme = state.readmes[repo.id]
-        val lang = translationCodeFor(state.settings.language)
-        viewModelScope.launch {
-            state = state.copy(isTranslating = state.isTranslating + (repo.id to true))
-            try {
-                val translated = translateText(desc, lang)
-                state = state.copy(
-                    translatedDescriptions = state.translatedDescriptions + (repo.id to translated),
-                    isTranslating          = state.isTranslating + (repo.id to false)
-                )
-                // Also translate the readme if available
-                if (!readme.isNullOrBlank()) {
-                    val chunks = readme.chunked(1500)
-                    val translatedChunks = chunks.map { chunk ->
-                        runCatching { translateText(chunk, lang) }.getOrDefault(chunk)
-                    }
-                    state = state.copy(
-                        translatedReadmes = state.translatedReadmes + (repo.id to translatedChunks.joinToString(" "))
-                    )
-                }
-            } catch (_: Exception) {
-                state = state.copy(isTranslating = state.isTranslating + (repo.id to false))
-            }
-        }
-    }
-
-    fun translateReleaseBody(repo: GitHubRepo) {
-        val body = installStates[repo.id]?.release?.body?.takeIf { it.isNotBlank() } ?: return
-        val lang = translationCodeFor(state.settings.language)
-        viewModelScope.launch {
-            state = state.copy(isTranslatingRelease = state.isTranslatingRelease + (repo.id to true))
-            try {
-                val translated = translateText(body.take(500), lang)
-                state = state.copy(
-                    translatedReleaseBodies = state.translatedReleaseBodies + (repo.id to translated),
-                    isTranslatingRelease    = state.isTranslatingRelease + (repo.id to false)
-                )
-            } catch (_: Exception) {
-                state = state.copy(isTranslatingRelease = state.isTranslatingRelease + (repo.id to false))
-            }
-        }
-    }
-
-    fun clearNotifications() {
-        prefs.saveNotifsDismissed(true)
-        state = state.copy(notifsDismissed = true)
-    }
-
     fun selectRelease(repoId: Long, release: Release) {
         val bestApk = detectBestApk(release.assets)?.asset
             ?: release.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
@@ -3678,13 +3502,107 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         updateInstall(repoId) { copy(release = release, apkAsset = bestApk) }
     }
 
-    fun selectAsset(repoId: Long, asset: ReleaseAsset) {
-        updateInstall(repoId) { copy(apkAsset = asset) }
-    }
-
     private fun installed(pkg: String) = try {
         ctx.packageManager.getPackageInfo(pkg, 0); true
     } catch (_: PackageManager.NameNotFoundException) { false }
+
+    /** The installed version name, "" when it has none, null when not installed. */
+    private fun deviceVersionName(pkg: String): String? = try {
+        ctx.packageManager.getPackageInfo(pkg, 0).versionName.orEmpty()
+    } catch (_: PackageManager.NameNotFoundException) { null }
+
+    /**
+     * Drops saved updates the device has already caught up with.
+     *
+     * The list is persisted and restored on start-up, so an app updated from Play
+     * overnight — or through Vyxel on the last run — still showed as out of date
+     * until the next manual check. Only entries whose app is known are judged.
+     */
+    private fun pruneStaleUpdates() {
+        val packages = state.installHistory.associate { it.repoId to it.packageName }
+        val kept = state.updates.filterNot { update ->
+            // Unknown package: it cannot be confirmed installed, so it is not offered.
+            val pkg = packages[update.repoId]?.takeIf { '.' in it }
+                ?: return@filterNot true
+            val onDevice = deviceVersionName(pkg) ?: return@filterNot true
+            isNotNewerVersion(update.latestTag, onDevice)
+        }
+        if (kept.size != state.updates.size) {
+            state = state.copy(updates = kept)
+            prefs.saveUpdates(kept)
+        }
+    }
+
+    /**
+     * Fixes install records whose package is not an Android package.
+     *
+     * Installs started from the Expressive page recorded the catalogue entry's
+     * package field, which for a GitHub app from the CDN is GitHub's numeric repo id.
+     * Every update check then asked the device whether package "111583593" was
+     * installed, was told no, and skipped the app as removed — so GitHub apps never
+     * showed an update until their page was opened by hand. The APK the record points
+     * at is usually still on disk and names the real package; when it is gone the
+     * field is cleared, which makes the checks fall back to the repo instead of
+     * skipping it.
+     */
+    private fun repairInstallHistory() {
+        val history = state.installHistory
+        if (history.all { '.' in it.packageName }) return
+        val tracked = state.settings.trackedApps
+        viewModelScope.launch {
+            val repaired = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val pm = ctx.packageManager
+                // Launcher names of the apps the user installed, normalised, for
+                // records whose APK is gone: a GitHub release named "LastWave-Native"
+                // installs an app labelled "LastWave Native".
+                val byLabel: Map<String, List<String>> by lazy {
+                    runCatching {
+                        pm.getInstalledApplications(0)
+                            .filter { it.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM == 0 }
+                            .groupBy(
+                                { normaliseAppName(pm.getApplicationLabel(it).toString()) },
+                                { it.packageName },
+                            )
+                    }.getOrDefault(emptyMap())
+                }
+                history.map { entry ->
+                    if ('.' in entry.packageName) return@map entry
+                    val fromFile = runCatching {
+                        pm.getPackageArchiveInfo(entry.apkPath, 0)?.packageName
+                    }.getOrNull()?.takeIf { '.' in it }
+                    // A repo the reader tracked by hand already names its package.
+                    // Guarded: these records come from Gson, which can leave a field null.
+                    val fromTracked = runCatching {
+                        tracked.firstOrNull { t ->
+                        t.repoFullName.substringAfterLast('/').equals(entry.repoName, ignoreCase = true) &&
+                            (entry.ownerLogin.isBlank() ||
+                                t.repoFullName.substringBefore('/').equals(entry.ownerLogin, ignoreCase = true))
+                        }?.packageName?.takeIf { '.' in it }
+                    }.getOrNull()
+                    // Then the launcher name: equal to the repo name, or the start of it
+                    // ("LastWave" for "LastWave-Native"). Only an unambiguous match is
+                    // taken; two candidates would make any guess a coin toss.
+                    val repoKey = normaliseAppName(entry.repoName)
+                    val fromLabel = byLabel[repoKey]?.singleOrNull()
+                        ?: byLabel.filterKeys { label ->
+                            label.length >= 4 && (repoKey.startsWith(label) || label.startsWith(repoKey))
+                        }.values.flatten().distinct().singleOrNull()
+                    entry.copy(packageName = fromFile ?: fromTracked ?: fromLabel ?: "")
+                }
+            }
+            state = state.copy(installHistory = repaired)
+            prefs.saveInstallHistory(repaired)
+            pruneStaleUpdates()
+        }
+    }
+
+    /** Lowercase letters and digits only, so "LastWave-Native" matches "LastWave Native". */
+    private fun normaliseAppName(name: String): String =
+        name.lowercase().filter { it.isLetterOrDigit() }
+
+    /** Locks from the shared settings store; see Settings.sourceLocks. */
+    @Volatile
+    private var sourceLocks: Map<String, com.vythera.vyxelapps.expressive.data.model.SourceId> = emptyMap()
 
     private fun updateInstall(id: Long, block: InstallState.() -> InstallState) {
         val cur = installStates[id] ?: InstallState()
@@ -3966,127 +3884,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
         }
 
-    fun checkForUpdatesNow() {
-        if (state.isCheckingUpdates) return
-        viewModelScope.launch {
-            state = state.copy(isCheckingUpdates = true)
-            val history = state.installHistory
-                .groupBy { it.repoId }
-                .mapValues { (_, v) -> v.maxByOrNull { it.installedAt }!! }
-                .values.toList()
-            val updates = mutableListOf<UpdateInfo>()
-            val httpClient = okhttp3.OkHttpClient.Builder()
-                .callTimeout(10, java.util.concurrent.TimeUnit.SECONDS).build()
+    private var lastForegroundUpdateCheck = 0L
 
-            for (entry in history) {
-                val src = entry.source.orEmpty().ifEmpty {
-                    // infer source from ownerLogin for pre-source-tracking installs
-                    when (entry.ownerLogin) {
-                        "fdroid"  -> "fdroid"
-                        "flathub" -> "flathub"
-                        "winget"  -> "winget"
-                        else      -> "github"
-                    }
-                }
-                try {
-                    val (latestTag, changelog) = when (src) {
-                        "fdroid" -> {
-                            // packageName = Android package ID = F-Droid package ID
-                            val pkg = entry.packageName.ifEmpty { entry.repoName }
-                            if (pkg.isEmpty()) continue
-                            val json = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                httpClient.newCall(
-                                    okhttp3.Request.Builder()
-                                        .url("https://f-droid.org/api/v1/packages/$pkg")
-                                        .build()
-                                ).execute().use { it.body?.string() ?: "" }
-                            }
-                            val packages = com.google.gson.JsonParser.parseString(json)
-                                .asJsonObject.getAsJsonArray("packages")
-                            val latest = packages?.firstOrNull()?.asJsonObject
-                            val ver = latest?.get("versionName")?.asString ?: ""
-                            ver to (latest?.get("whatsNew")?.asString ?: "")
-                        }
-                        "flathub" -> {
-                            val appId = entry.packageName.ifEmpty { entry.repoName }
-                            if (appId.isEmpty()) continue
-                            val json = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                httpClient.newCall(
-                                    okhttp3.Request.Builder()
-                                        .url("https://flathub.org/api/v2/appstream/$appId")
-                                        .build()
-                                ).execute().use { it.body?.string() ?: "" }
-                            }
-                            val releases = com.google.gson.JsonParser.parseString(json)
-                                .asJsonObject.getAsJsonArray("releases")
-                            val latest = releases?.firstOrNull()?.asJsonObject
-                            val ver = latest?.get("version")?.asString ?: ""
-                            ver to ""
-                        }
-                        "gitlab" -> {
-                            val fullName = "${entry.ownerLogin}/${entry.repoName}"
-                            val encoded  = java.net.URLEncoder.encode(fullName, "UTF-8")
-                            val json = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                httpClient.newCall(
-                                    okhttp3.Request.Builder()
-                                        .url("https://gitlab.com/api/v4/projects/$encoded/releases?per_page=1")
-                                        .build()
-                                ).execute().use { it.body?.string() ?: "" }
-                            }
-                            val arr = com.google.gson.JsonParser.parseString(json).asJsonArray
-                            val latest = arr?.firstOrNull()?.asJsonObject
-                            val tag = latest?.get("tag_name")?.asString ?: ""
-                            val desc = latest?.get("description")?.asString ?: ""
-                            tag to desc
-                        }
-                        "codeberg" -> {
-                            val json = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                httpClient.newCall(
-                                    okhttp3.Request.Builder()
-                                        .url("https://codeberg.org/api/v1/repos/${entry.ownerLogin}/${entry.repoName}/releases?limit=1")
-                                        .build()
-                                ).execute().use { it.body?.string() ?: "" }
-                            }
-                            val arr = com.google.gson.JsonParser.parseString(json).asJsonArray
-                            val latest = arr?.firstOrNull()?.asJsonObject
-                            val tag = latest?.get("tag_name")?.asString ?: ""
-                            val body = latest?.get("body")?.asString ?: ""
-                            tag to body
-                        }
-                        "winget" -> continue  // no reliable version API
-                        else -> {  // github / izzy — both use GitHub releases API
-                            val r = RetrofitClient.service.getLatestRelease(entry.ownerLogin, entry.repoName)
-                            r.tag_name to (r.body ?: "")
-                        }
-                    }
-                    // Same trap as UpdateCheckWorker: comparing tag strings reports an
-                    // update for any difference at all, including a "v" prefix or a
-                    // downgrade, and it never clears because the stored tag keeps not
-                    // matching. Order the versions instead.
-                    if (latestTag.isNotBlank() && isVersionNewerThan(latestTag, entry.tagName)) {
-                        val key = "${entry.repoId}:$latestTag"
-                        if (key !in state.ignoredVersions) {
-                            updates.add(UpdateInfo(entry.repoId, entry.repoName, entry.tagName, latestTag, changelog))
-                        }
-                    }
-                } catch (_: Exception) {}
-            }
-
-            val newUpdates = updates.distinctBy { it.repoId }
-            val hasNewUpdates = newUpdates.any { n ->
-                state.updates.none { o -> o.repoId == n.repoId && o.latestTag == n.latestTag }
-            }
-            val newDismissed = if (hasNewUpdates) false else state.notifsDismissed
-            state = state.copy(
-                updates           = newUpdates,
-                isCheckingUpdates = false,
-                notifsDismissed   = newDismissed
-            )
-            prefs.saveUpdates(newUpdates)
-            if (hasNewUpdates) prefs.saveNotifsDismissed(false)
-            TodayWidgetProvider.refreshAll(ctx)
-        }
+    fun refreshUpdatesIfStale() {
+        if (System.currentTimeMillis() - lastForegroundUpdateCheck >= 15 * 60_000L) checkForUpdatesNow()
     }
+
+    fun checkForUpdatesNow() = scanAllApps()
 
     fun updateAll() {
         if (state.updates.isEmpty()) return
@@ -4111,6 +3915,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (_: Exception) {}
             }
         }
+    }
+
+    private var installedSnapshot: Map<String, com.vythera.vyxelapps.expressive.install.InstalledApp>? = null
+
+    fun reconcileInstalled(snapshot: Map<String, com.vythera.vyxelapps.expressive.install.InstalledApp>) {
+        val changed=installedSnapshot!=null && installedSnapshot!=snapshot
+        installedSnapshot = snapshot
+        val updates = currentReleaseUpdates(state.updates, state.installHistory, snapshot)
+        val scans = currentScanResults(state.multiSourceUpdates, snapshot)
+        val updatesChanged = updates != state.updates
+        state = state.copy(updates = updates, multiSourceUpdates = scans)
+        applyUpdatePreferences()
+        if (updatesChanged) {
+            prefs.saveUpdates(state.updates)
+            TodayWidgetProvider.refreshAll(ctx)
+        }
+        installStates.toMap().forEach { (id, install) ->
+            val pkg = install.packageName?.takeIf { it.isNotBlank() }
+                ?: state.installHistory.lastOrNull { it.repoId == id }?.packageName?.takeIf { it.isNotBlank() }
+            if (pkg != null) installStates[id] = install.copy(isInstalled = pkg in snapshot)
+        }
+        if(changed) scanAllApps()
     }
 
     fun clearRemovedApps() {
@@ -4280,17 +4106,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         downloadAndInstall(repo, asset)
     }
 
+    private var rescanRequested = false
     fun scanAllApps() {
-        if (state.isMultiSourceScanning) return
-        state = state.copy(isMultiSourceScanning = true, multiSourceUpdates = emptyList(), lastScanDone = false)
+        if (state.isMultiSourceScanning) {rescanRequested=true;return}
+        lastForegroundUpdateCheck = System.currentTimeMillis()
+        state = state.copy(isMultiSourceScanning = true, lastScanDone = false, updateScanError = null)
         viewModelScope.launch {
+            val scanPreference = activeUpdatePolicy.preferredSource
             try {
-                val extraGH = state.settings.trackedApps.mapNotNull { t ->
-                    val parts = t.repoFullName.split("/")
-                    if (parts.size >= 2) com.vythera.vyxelapps.updater.GHApp(t.packageName, parts[0], parts[1]) else null
-                }
-                UpdateScanEngine(ctx, state.settings.githubToken, extraGH).scan().collect { updates ->
-                    state = state.copy(multiSourceUpdates = updates)
+                com.vythera.vyxelapps.updater.InstalledUpdateScanner.scan(ctx).collect { updates ->
+                    if (activeUpdatePolicy.preferredSource != scanPreference) {
+                        rescanRequested = true
+                        return@collect
+                    }
+                    // Dropped here rather than at the list: a build from another
+                    // release channel filed under the installed package id is not an
+                    // update, and anything reading this state — the notification as
+                    // much as the Updates screen — should never have been told it was.
+                    state = state.copy(
+                        multiSourceUpdates = (installedSnapshot?.let {
+                            currentScanResults(updates, it)
+                        } ?: updates).filterNot { r ->
+                            isChannelMismatch(
+                                packageName = r.packageName,
+                                candidateName = r.appName,
+                                candidateVersion = r.newVersion,
+                                installedVersion = r.currentVersion,
+                            )
+                        }
+                    )
+                    applyUpdatePreferences()
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -4298,20 +4143,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // was indistinguishable from "no updates found": empty list, no
                 // spinner, no message. Log it and keep whatever was already found.
                 android.util.Log.e("VyxelScan", "scanAllApps failed", e)
+                state = state.copy(updateScanError = "Could not finish checking for updates. Check your connection and try again.")
             } finally {
+                com.vythera.vyxelapps.updater.InstalledUpdateScanner.save(ctx,state.multiSourceUpdates)
                 state = state.copy(isMultiSourceScanning = false, lastScanDone = true)
+                if(rescanRequested) {rescanRequested=false;scanAllApps()}
             }
         }
     }
 
     fun addTrackedApp(app: TrackedApp) {
-        val newSettings = state.settings.copy(trackedApps = state.settings.trackedApps + app)
+        val item = app.toAppItem()
+        if (state.settings.trackedApps.any { it.matches(item) }) return
+        val feed = com.vythera.vyxelapps.expressive.data.feed.ActivityFeed.get(ctx)
+        val saved = app.copy(feedManaged = !feed.isSubscribed(item.id))
+        feed.subscribe(item)
+        val newSettings = state.settings.copy(trackedApps = state.settings.trackedApps + saved)
         state = state.copy(settings = newSettings)
         prefs.saveSettings(newSettings)
-        scanAllApps()
+        if (app.packageName.isNotBlank() && installedSnapshot?.containsKey(app.packageName)==true) scanAllApps()
     }
 
     fun removeTrackedApp(id: String) {
+        state.settings.trackedApps.firstOrNull { it.id == id }?.takeIf { it.feedManaged == true }?.let {
+            com.vythera.vyxelapps.expressive.data.feed.ActivityFeed.get(ctx).unsubscribe(it.toAppItem().id)
+        }
         val newSettings = state.settings.copy(trackedApps = state.settings.trackedApps.filter { it.id != id })
         state = state.copy(settings = newSettings)
         prefs.saveSettings(newSettings)
@@ -4380,16 +4236,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         state = state.copy(trackSearchResults = emptyList(), isTrackSearching = false)
     }
 
-    fun ignoreVersion(repoId: Long, tag: String) {
-        val key     = "$repoId:$tag"
-        val updated = state.ignoredVersions + key
-        state = state.copy(
-            ignoredVersions = updated,
-            updates         = state.updates.filter { "${it.repoId}:${it.latestTag}" != key }
-        )
-        prefs.saveIgnoredVersions(updated)
-    }
-
     fun recordInstall(repo: GitHubRepo, tagName: String, apkPath: String, packageName: String = "") {
         val srcStr   = repo.source?.name?.lowercase() ?: "github"
         val entry    = InstallHistoryEntry(repo.id, repo.name, repo.owner.login, tagName, apkPath, packageName = packageName, source = srcStr, iconUrl = repo.iconUrlOrNull)
@@ -4399,8 +4245,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             sameRepo.dropLast(3).forEach { try { java.io.File(it.apkPath).delete() } catch (_: Exception) {} }
         }
         val pruned = others + sameRepo.takeLast(3)
-        state = state.copy(installHistory = pruned)
+        // The version just installed answers any update pending for it.
+        val updates = state.updates.filterNot { update ->
+            update.repoId == repo.id && !isVersionNewerThan(update.latestTag, tagName)
+        }
+        val linked = state.settings.trackedApps.map { it.linkedAfterInstall(repo.toAppItem(),packageName) }
+        val settings = if(linked==state.settings.trackedApps) state.settings else state.settings.copy(trackedApps=linked)
+        if(settings!=state.settings) {
+            val feed=com.vythera.vyxelapps.expressive.data.feed.ActivityFeed.get(ctx)
+            linked.filter { it.packageName==packageName }.forEach { feed.linkPackage(it.toAppItem().id,packageName) }
+            prefs.saveSettings(settings)
+        }
+        state = state.copy(installHistory = pruned, updates = updates, settings=settings)
         prefs.saveInstallHistory(pruned)
+        prefs.saveUpdates(updates)
     }
 
     fun rollbackTo(entry: InstallHistoryEntry) {
@@ -4436,46 +4294,46 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun syncStarredRepos() {
-        if (state.settings.githubToken.isEmpty()) {
-            state = state.copy(error = "Sign in with GitHub token first"); return
-        }
-        viewModelScope.launch {
-            try {
-                val starred = RetrofitClient.service.getStarredRepos(perPage = 50)
-                val merged  = (starred + state.favourites).distinctBy { it.id }
-                state = state.copy(favourites = merged)
-                prefs.saveFavourites(merged)
-            } catch (e: Exception) {
-                state = state.copy(error = "Could not sync starred: ${e.message}")
-            }
-        }
-    }
-
-    fun setCompareTarget(repo: GitHubRepo?) { state = state.copy(compareTargetRepo = repo) }
-
-    fun checkSelfUpdate() {
+    /**
+     * Looks for a newer Vyxel release. The automatic check runs at most every six hours;
+     * [force] (Settings → Check for updates) always asks GitHub and reports back through
+     * [onResult]: true for an update, false for up to date, null when the check failed.
+     */
+    fun checkSelfUpdate(force: Boolean = false, onResult: ((Boolean?) -> Unit)? = null) {
         val rawPrefs  = ctx.getSharedPreferences("vyxel_prefs", android.content.Context.MODE_PRIVATE)
         val lastCheck = rawPrefs.getLong("last_update_check", 0L)
-        if (System.currentTimeMillis() - lastCheck < 6 * 60 * 60 * 1000L) return
+        if (!force && System.currentTimeMillis() - lastCheck < 6 * 60 * 60 * 1000L) return
         viewModelScope.launch {
             try {
                 val release = RetrofitClient.service.getLatestRelease("NikhilKain", "vyxel-apps")
                 val latest  = release.tag_name.trimStart('v', 'V')
                 val current = BuildConfig.VERSION_NAME
                 if (isNewerVersion(latest, current)) {
-                    val apkAsset = release.assets.firstOrNull { it.name.endsWith(".apk") }
+                    // A release carries one APK per ABI plus a universal one. Take the
+                    // build for this phone's CPU, then the universal, then any APK —
+                    // "the first .apk" could hand an armeabi-v7a phone the arm64 file.
+                    val apks = release.assets.filter { it.name.endsWith(".apk") }
+                    val apkAsset = android.os.Build.SUPPORTED_ABIS.firstNotNullOfOrNull { abi ->
+                        apks.firstOrNull { it.name.contains(abi, ignoreCase = true) }
+                    } ?: apks.firstOrNull { it.name.contains("universal", ignoreCase = true) }
+                        ?: apks.firstOrNull()
                     state = state.copy(
+                        selfUpdateDismissed = if (force) false else state.selfUpdateDismissed,
                         selfUpdateInfo = SelfUpdateInfo(
                             latestVersion = release.tag_name,
                             apkUrl        = apkAsset?.browser_download_url
                                 ?: "https://github.com/NikhilKain/vyxel-apps/releases/latest",
-                            changelog     = release.body ?: ""
+                            changelog     = release.body ?: "",
+                            apkSize       = apkAsset?.size ?: 0L
                         )
                     )
-                }
+                    onResult?.invoke(true)
+                } else onResult?.invoke(false)
                 rawPrefs.edit().putLong("last_update_check", System.currentTimeMillis()).apply()
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                onResult?.invoke(null)
+            }
         }
     }
 

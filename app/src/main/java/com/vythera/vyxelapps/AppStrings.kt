@@ -2,6 +2,22 @@
 
 import androidx.compose.runtime.compositionLocalOf
 
+/**
+ * Every user-facing string, in one data class per language.
+ *
+ * HARD LIMIT: this class can carry at most 245 constructor parameters.
+ *
+ * Kotlin compiles default arguments into a synthetic constructor that takes the
+ * declared parameters, one Int bitmask per 32 of them, and a marker — so 246
+ * parameters becomes 246 + 8 + 1 arguments, plus `this`, which is 256 registers.
+ * Dex `invoke-range` encodes its register count in a byte and tops out at 255,
+ * and the 246th parameter is where that tips over. The build still succeeds; the
+ * app dies at launch with "VerifyError … invalid arg count (0) in range invoke"
+ * naming an unrelated Compose class, which points nowhere near here.
+ *
+ * New strings that would cross the line belong in their own small class, the way
+ * [NavStrings] does.
+ */
 data class AppStrings(
     // ── Navigation ────────────────────────────────────────────────────────────
     val navHome: String = "Home",
@@ -90,6 +106,12 @@ data class AppStrings(
     val showTokenLabel: String = "Show token",
     val hideTokenLabel: String = "Hide token",
     val copyTokenLabel: String = "Copy token",
+    // Shown when GitHub has answered 401 to a request carrying the saved token.
+    // Without it the fallback to anonymous is invisible, and the quota meter
+    // below reads 10 instead of 30 with nothing explaining why.
+    val tokenRejectedDesc: String =
+        "GitHub rejected this token (401). It's expired, revoked or mistyped — " +
+            "GitHub runs anonymously until you replace or clear it.",
     // ── GitHub rate limit meter ───────────────────────────────────────────────
     val searchQuotaLabel: String = "Search requests",
     val hourlyQuotaLabel: String = "Hourly API budget",
@@ -193,8 +215,6 @@ data class AppStrings(
     val themeMinimal: String = "◾  Minimal",
     val themeSunset: String = "🌅  Sunset",
     val themeCustomLabel: String = "🎨  Custom",
-    val themeLiquidGlassDark: String = "🔮  Liquid Glass Dark",
-    val themeLiquidGlassLight: String = "🪟  Liquid Glass Light",
     val liquidGlassSection: String = "LIQUID GLASS",
     val accentColor: String = "Accent Color",
     val releasesSection: String = "RELEASES",
@@ -285,68 +305,40 @@ data class AppStrings(
     val importFailed: String = "Couldn't read that backup file",
 )
 
-/**
- * Integrity-card copy, deliberately NOT part of [AppStrings].
- *
- * AppStrings' generated constructor sits at Dalvik's 255-argument ceiling for
- * `invoke-range`: adding ~10 more fields makes the whole AppStringsKt class fail
- * verification at load time (`VerifyError: invalid arg count (0) in range
- * invoke`) and the app dies on first composition. Any *new* group of strings
- * needs its own holder like this one until these move to string resources.
- */
-/**
- * Cyberpunk-only chrome copy. Same reason as [IntegrityStrings]: AppStrings
- * cannot take another field without failing dex verification.
- */
-data class CyberStrings(
-    val readyToExplore : String = "Ready to explore?",
-    val viewAll        : String = "View all"
-)
-
-val LocalCyberStrings = compositionLocalOf { CyberStrings() }
-
-data class IntegrityStrings(
-    val title            : String = "Integrity",
-    val verified         : String = "Signature verified",
-    val firstInstall     : String = "First install",
-    val failed           : String = "Verification failed",
-    val checking         : String = "Verifying signature…",
-    val sameSigner       : String = "Signed by the same key as the installed version",
-    val noPrior          : String = "Not installed yet — no earlier signature to compare against",
-    val packageLabel     : String = "Package",
-    val signerLabel      : String = "Signer",
-    val fileHashLabel    : String = "APK SHA-256"
-)
-
-val LocalIntegrityStrings = compositionLocalOf { IntegrityStrings() }
-
 val LocalStrings = compositionLocalOf { AppStrings() }
 
-fun AppStrings.platformLabel(p: com.vythera.vyxelapps.AppPlatform): String = when (p) {
-    com.vythera.vyxelapps.AppPlatform.ALL     -> allPlatforms
-    com.vythera.vyxelapps.AppPlatform.ANDROID -> "Android"
-    com.vythera.vyxelapps.AppPlatform.WINDOWS -> "Windows"
-    com.vythera.vyxelapps.AppPlatform.LINUX   -> "Linux"
-    com.vythera.vyxelapps.AppPlatform.TV      -> "TV"
-    com.vythera.vyxelapps.AppPlatform.IOS     -> "iOS"
-}
-
-fun AppStrings.localizeCollection(englishTitle: String): Pair<String, String> = when (englishTitle) {
-    "Privacy Essentials"  -> colPrivacyEssentials  to colPrivacyEssentialsDesc
-    "Best Media Apps"     -> colBestMedia           to colBestMediaDesc
-    "Root & Magisk Tools" -> colRootMagisk          to colRootMagiskDesc
-    "Reading & E-Books"   -> colReadingEbooks       to colReadingEbooksDesc
-    "Browsers"            -> colBrowsersColl        to colBrowsersCollDesc
-    "Messaging"           -> colMessaging           to colMessagingDesc
-    "Camera & Gallery"    -> colCameraGallery       to colCameraGalleryDesc
-    "Emulators"           -> colEmulators           to colEmulatorsDesc
-    "Dev Tools"           -> colDevToolsColl        to colDevToolsCollDesc
-    "Sync & Backup"       -> colSyncBackup          to colSyncBackupDesc
-    "Customization"       -> colCustomization       to colCustomizationDesc
-    else                  -> englishTitle           to englishTitle
-}
-
 @Suppress("LongMethod")
+/**
+ * The two dock labels that arrived after [AppStrings] ran out of room.
+ *
+ * See the note on [AppStrings] for why these are not fields on it.
+ */
+data class NavStrings(
+    val updates: String = "Updates",
+    val sources: String = "Sources",
+)
+
+fun navStringsForLanguage(language: String): NavStrings = when (language) {
+    "Hindi" -> NavStrings("अपडेट", "स्रोत")
+    "Spanish" -> NavStrings("Actualizaciones", "Fuentes")
+    "French" -> NavStrings("Mises à jour", "Sources")
+    "German" -> NavStrings("Updates", "Quellen")
+    "Japanese" -> NavStrings("更新", "ソース")
+    "Portuguese" -> NavStrings("Atualizações", "Fontes")
+    "Italian" -> NavStrings("Aggiornamenti", "Fonti")
+    "Russian" -> NavStrings("Обновления", "Источники")
+    "Chinese" -> NavStrings("更新", "来源")
+    "Korean" -> NavStrings("업데이트", "소스")
+    "Arabic" -> NavStrings("التحديثات", "المصادر")
+    "Dutch" -> NavStrings("Updates", "Bronnen")
+    "Turkish" -> NavStrings("Güncellemeler", "Kaynaklar")
+    "Polish" -> NavStrings("Aktualizacje", "Źródła")
+    "Swedish" -> NavStrings("Uppdateringar", "Källor")
+    else -> NavStrings()
+}
+
+val LocalNavStrings = compositionLocalOf { NavStrings() }
+
 fun stringsForLanguage(language: String): AppStrings = when (language) {
 
     "Hindi" -> AppStrings(
@@ -403,6 +395,7 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         tokenRequired = "GitHub खोज के लिए आवश्यक",
         saveToken = "टोकन सहेजें", versionLabel = "संस्करण",
         showTokenLabel = "टोकन दिखाएँ", hideTokenLabel = "टोकन छिपाएँ", copyTokenLabel = "टोकन कॉपी करें",
+        tokenRejectedDesc = "GitHub ने यह टोकन अस्वीकार किया (401)। यह समाप्त, रद्द या गलत टाइप किया गया है — बदलने या हटाने तक GitHub गुमनाम रूप से चल रहा है।",
         searchQuotaLabel = "खोज अनुरोध", hourlyQuotaLabel = "प्रति घंटा API सीमा",
         quotaResets = "%s में रीसेट होगा",
         quotaUnknown = "शेष सीमा देखने के लिए खोजें या कोई ऐप खोलें",
@@ -454,8 +447,6 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         themeLight = "☀️  हल्का", themeDark = "🌙  डार्क", themeAmoled = "🖤  AMOLED",
         themeMinimal = "◾  न्यूनतम", themeSunset = "🌅  सूर्यास्त",
         themeCustomLabel = "🎨  कस्टम",
-        themeLiquidGlassDark = "🔮  Liquid Glass Dark",
-        themeLiquidGlassLight = "🪟  Liquid Glass Light",
         liquidGlassSection = "LIQUID GLASS", accentColor = "एक्सेंट रंग",
         releasesSection = "रिलीज़", viewOn = "देखें:",
         compareWithApp = "किसी अन्य ऐप से तुलना करें",
@@ -535,6 +526,7 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         tokenRequired = "Necesario para buscar en GitHub",
         saveToken = "Guardar Token", versionLabel = "Versión",
         showTokenLabel = "Mostrar token", hideTokenLabel = "Ocultar token", copyTokenLabel = "Copiar token",
+        tokenRejectedDesc = "GitHub rechazó este token (401). Está caducado, revocado o mal escrito: GitHub funciona de forma anónima hasta que lo reemplaces o lo borres.",
         searchQuotaLabel = "Peticiones de búsqueda", hourlyQuotaLabel = "Presupuesto de API por hora",
         quotaResets = "Se restablece en %s",
         quotaUnknown = "Busca o abre una app para ver lo que queda",
@@ -586,8 +578,6 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         themeLight = "☀️  Claro", themeDark = "🌙  Oscuro", themeAmoled = "🖤  AMOLED",
         themeMinimal = "◾  Minimalista", themeSunset = "🌅  Atardecer",
         themeCustomLabel = "🎨  Personalizado",
-        themeLiquidGlassDark = "🔮  Liquid Glass Dark",
-        themeLiquidGlassLight = "🪟  Liquid Glass Light",
         liquidGlassSection = "LIQUID GLASS", accentColor = "Color de Acento",
         releasesSection = "VERSIONES", viewOn = "Ver en",
         compareWithApp = "Comparar con otra app",
@@ -666,6 +656,7 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         tokenRequired = "Requis pour la recherche GitHub",
         saveToken = "Enregistrer le Jeton", versionLabel = "Version",
         showTokenLabel = "Afficher le jeton", hideTokenLabel = "Masquer le jeton", copyTokenLabel = "Copier le jeton",
+        tokenRejectedDesc = "GitHub a refusé ce jeton (401). Il est expiré, révoqué ou mal saisi — GitHub fonctionne en anonyme jusqu'à son remplacement ou sa suppression.",
         searchQuotaLabel = "Requêtes de recherche", hourlyQuotaLabel = "Quota d'API horaire",
         quotaResets = "Réinitialisation dans %s",
         quotaUnknown = "Lancez une recherche ou ouvrez une app pour voir ce qu'il reste",
@@ -717,8 +708,6 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         themeLight = "☀️  Clair", themeDark = "🌙  Sombre", themeAmoled = "🖤  AMOLED",
         themeMinimal = "◾  Minimaliste", themeSunset = "🌅  Coucher de soleil",
         themeCustomLabel = "🎨  Personnalisé",
-        themeLiquidGlassDark = "🔮  Liquid Glass Dark",
-        themeLiquidGlassLight = "🪟  Liquid Glass Light",
         liquidGlassSection = "LIQUID GLASS", accentColor = "Couleur d'Accentuation",
         releasesSection = "VERSIONS", viewOn = "Voir sur",
         compareWithApp = "Comparer avec une autre app",
@@ -797,6 +786,7 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         tokenRequired = "Für die GitHub-Suche erforderlich",
         saveToken = "Token speichern", versionLabel = "Version",
         showTokenLabel = "Token anzeigen", hideTokenLabel = "Token verbergen", copyTokenLabel = "Token kopieren",
+        tokenRejectedDesc = "GitHub hat dieses Token abgelehnt (401). Es ist abgelaufen, widerrufen oder vertippt — GitHub läuft anonym, bis es ersetzt oder gelöscht wird.",
         searchQuotaLabel = "Suchanfragen", hourlyQuotaLabel = "Stündliches API-Kontingent",
         quotaResets = "Zurücksetzung in %s",
         quotaUnknown = "Suche oder öffne eine App, um den Rest zu sehen",
@@ -848,8 +838,6 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         themeLight = "☀️  Hell", themeDark = "🌙  Dunkel", themeAmoled = "🖤  AMOLED",
         themeMinimal = "◾  Minimal", themeSunset = "🌅  Sonnenuntergang",
         themeCustomLabel = "🎨  Benutzerdefiniert",
-        themeLiquidGlassDark = "🔮  Liquid Glass Dark",
-        themeLiquidGlassLight = "🪟  Liquid Glass Light",
         liquidGlassSection = "LIQUID GLASS", accentColor = "Akzentfarbe",
         releasesSection = "VERSIONEN", viewOn = "Öffnen auf",
         compareWithApp = "Mit anderer App vergleichen",
@@ -927,6 +915,7 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         tokenRequired = "GitHub検索に必要",
         saveToken = "トークンを保存", versionLabel = "バージョン",
         showTokenLabel = "トークンを表示", hideTokenLabel = "トークンを非表示", copyTokenLabel = "トークンをコピー",
+        tokenRejectedDesc = "GitHub がこのトークンを拒否しました (401)。期限切れ・失効・入力ミスのいずれかです。置き換えるか削除するまで匿名で動作します。",
         searchQuotaLabel = "検索リクエスト", hourlyQuotaLabel = "1 時間あたりの API 上限",
         quotaResets = "%s 後にリセット",
         quotaUnknown = "検索するかアプリを開くと残量が表示されます",
@@ -978,8 +967,6 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         themeLight = "☀️  ライト", themeDark = "🌙  ダーク", themeAmoled = "🖤  AMOLED",
         themeMinimal = "◾  ミニマル", themeSunset = "🌅  サンセット",
         themeCustomLabel = "🎨  カスタム",
-        themeLiquidGlassDark = "🔮  Liquid Glass Dark",
-        themeLiquidGlassLight = "🪟  Liquid Glass Light",
         liquidGlassSection = "LIQUID GLASS", accentColor = "アクセントカラー",
         releasesSection = "リリース", viewOn = "開く:",
         compareWithApp = "他のアプリと比較",
@@ -1058,6 +1045,7 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         tokenRequired = "Necessário para busca no GitHub",
         saveToken = "Salvar Token", versionLabel = "Versão",
         showTokenLabel = "Mostrar token", hideTokenLabel = "Ocultar token", copyTokenLabel = "Copiar token",
+        tokenRejectedDesc = "O GitHub rejeitou este token (401). Está expirado, revogado ou mal escrito — o GitHub funciona anonimamente até ser substituído ou removido.",
         searchQuotaLabel = "Pedidos de pesquisa", hourlyQuotaLabel = "Orçamento de API por hora",
         quotaResets = "Reinicia em %s",
         quotaUnknown = "Pesquisa ou abre uma app para ver o que resta",
@@ -1109,8 +1097,6 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         themeLight = "☀️  Claro", themeDark = "🌙  Escuro", themeAmoled = "🖤  AMOLED",
         themeMinimal = "◾  Minimal", themeSunset = "🌅  Pôr do Sol",
         themeCustomLabel = "🎨  Personalizado",
-        themeLiquidGlassDark = "🔮  Liquid Glass Dark",
-        themeLiquidGlassLight = "🪟  Liquid Glass Light",
         liquidGlassSection = "LIQUID GLASS", accentColor = "Cor de Destaque",
         releasesSection = "VERSÕES", viewOn = "Ver no",
         compareWithApp = "Comparar com outro app",
@@ -1189,6 +1175,7 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         tokenRequired = "Necessario per la ricerca su GitHub",
         saveToken = "Salva Token", versionLabel = "Versione",
         showTokenLabel = "Mostra token", hideTokenLabel = "Nascondi token", copyTokenLabel = "Copia token",
+        tokenRejectedDesc = "GitHub ha rifiutato questo token (401). È scaduto, revocato o digitato male — GitHub resta anonimo finché non lo sostituisci o lo cancelli.",
         searchQuotaLabel = "Richieste di ricerca", hourlyQuotaLabel = "Budget API orario",
         quotaResets = "Si azzera tra %s",
         quotaUnknown = "Cerca o apri un'app per vedere quanto resta",
@@ -1240,8 +1227,6 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         themeLight = "☀️  Chiaro", themeDark = "🌙  Scuro", themeAmoled = "🖤  AMOLED",
         themeMinimal = "◾  Minimalista", themeSunset = "🌅  Tramonto",
         themeCustomLabel = "🎨  Personalizzato",
-        themeLiquidGlassDark = "🔮  Liquid Glass Dark",
-        themeLiquidGlassLight = "🪟  Liquid Glass Light",
         liquidGlassSection = "LIQUID GLASS", accentColor = "Colore Accento",
         releasesSection = "VERSIONI", viewOn = "Vedi su",
         compareWithApp = "Confronta con un'altra app",
@@ -1320,6 +1305,7 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         tokenRequired = "Необходим для поиска в GitHub",
         saveToken = "Сохранить токен", versionLabel = "Версия",
         showTokenLabel = "Показать токен", hideTokenLabel = "Скрыть токен", copyTokenLabel = "Копировать токен",
+        tokenRejectedDesc = "GitHub отклонил этот токен (401). Он истёк, отозван или введён с ошибкой — до замены или удаления GitHub работает анонимно.",
         searchQuotaLabel = "Поисковые запросы", hourlyQuotaLabel = "Часовой лимит API",
         quotaResets = "Сброс через %s",
         quotaUnknown = "Выполните поиск или откройте приложение, чтобы увидеть остаток",
@@ -1371,8 +1357,6 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         themeLight = "☀️  Светлая", themeDark = "🌙  Тёмная", themeAmoled = "🖤  AMOLED",
         themeMinimal = "◾  Минимал", themeSunset = "🌅  Закат",
         themeCustomLabel = "🎨  Свой стиль",
-        themeLiquidGlassDark = "🔮  Liquid Glass Dark",
-        themeLiquidGlassLight = "🪟  Liquid Glass Light",
         liquidGlassSection = "LIQUID GLASS", accentColor = "Цвет акцента",
         releasesSection = "РЕЛИЗЫ", viewOn = "Открыть на",
         compareWithApp = "Сравнить с другим приложением",
@@ -1450,6 +1434,7 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         tokenRequired = "GitHub 搜索所需",
         saveToken = "保存令牌", versionLabel = "版本",
         showTokenLabel = "显示令牌", hideTokenLabel = "隐藏令牌", copyTokenLabel = "复制令牌",
+        tokenRejectedDesc = "GitHub 拒绝了此令牌 (401)。它已过期、被吊销或输入有误——在替换或清除之前将以匿名方式运行。",
         searchQuotaLabel = "搜索请求", hourlyQuotaLabel = "每小时 API 额度",
         quotaResets = "%s 后重置",
         quotaUnknown = "搜索或打开应用即可查看剩余额度",
@@ -1501,8 +1486,6 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         themeLight = "☀️  浅色", themeDark = "🌙  深色", themeAmoled = "🖤  AMOLED",
         themeMinimal = "◾  简约", themeSunset = "🌅  日落",
         themeCustomLabel = "🎨  自定义",
-        themeLiquidGlassDark = "🔮  Liquid Glass Dark",
-        themeLiquidGlassLight = "🪟  Liquid Glass Light",
         liquidGlassSection = "LIQUID GLASS", accentColor = "强调色",
         releasesSection = "版本", viewOn = "查看:",
         compareWithApp = "与另一个应用比较",
@@ -1580,6 +1563,7 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         tokenRequired = "GitHub 검색에 필요",
         saveToken = "토큰 저장", versionLabel = "버전",
         showTokenLabel = "토큰 표시", hideTokenLabel = "토큰 숨기기", copyTokenLabel = "토큰 복사",
+        tokenRejectedDesc = "GitHub가 이 토큰을 거부했습니다(401). 만료·취소되었거나 잘못 입력되었습니다. 교체하거나 지울 때까지 익명으로 동작합니다.",
         searchQuotaLabel = "검색 요청", hourlyQuotaLabel = "시간당 API 한도",
         quotaResets = "%s 후 초기화",
         quotaUnknown = "검색하거나 앱을 열면 남은 양이 표시됩니다",
@@ -1631,8 +1615,6 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         themeLight = "☀️  밝게", themeDark = "🌙  어둡게", themeAmoled = "🖤  AMOLED",
         themeMinimal = "◾  미니멀", themeSunset = "🌅  선셋",
         themeCustomLabel = "🎨  커스텀",
-        themeLiquidGlassDark = "🔮  Liquid Glass Dark",
-        themeLiquidGlassLight = "🪟  Liquid Glass Light",
         liquidGlassSection = "LIQUID GLASS", accentColor = "강조 색상",
         releasesSection = "릴리스", viewOn = "열기:",
         compareWithApp = "다른 앱과 비교",
@@ -1711,6 +1693,7 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         tokenRequired = "مطلوب للبحث في GitHub",
         saveToken = "حفظ الرمز", versionLabel = "الإصدار",
         showTokenLabel = "إظهار الرمز", hideTokenLabel = "إخفاء الرمز", copyTokenLabel = "نسخ الرمز",
+        tokenRejectedDesc = "رفض GitHub هذا الرمز (401). فهو منتهٍ أو ملغى أو مكتوب خطأً — وسيعمل GitHub بشكل مجهول حتى استبداله أو مسحه.",
         searchQuotaLabel = "طلبات البحث", hourlyQuotaLabel = "حصة API لكل ساعة",
         quotaResets = "تُعاد التهيئة خلال %s",
         quotaUnknown = "ابحث أو افتح تطبيقًا لمعرفة المتبقي",
@@ -1762,8 +1745,6 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         themeLight = "☀️  فاتح", themeDark = "🌙  داكن", themeAmoled = "🖤  AMOLED",
         themeMinimal = "◾  بسيط", themeSunset = "🌅  غروب الشمس",
         themeCustomLabel = "🎨  مخصص",
-        themeLiquidGlassDark = "🔮  Liquid Glass Dark",
-        themeLiquidGlassLight = "🪟  Liquid Glass Light",
         liquidGlassSection = "LIQUID GLASS", accentColor = "لون التمييز",
         releasesSection = "الإصدارات", viewOn = "فتح على",
         compareWithApp = "مقارنة مع تطبيق آخر",
@@ -1841,6 +1822,7 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         tokenRequired = "Vereist voor GitHub-zoeken",
         saveToken = "Token Opslaan", versionLabel = "Versie",
         showTokenLabel = "Token tonen", hideTokenLabel = "Token verbergen", copyTokenLabel = "Token kopiëren",
+        tokenRejectedDesc = "GitHub heeft dit token geweigerd (401). Het is verlopen, ingetrokken of verkeerd getypt — GitHub werkt anoniem tot het vervangen of gewist is.",
         searchQuotaLabel = "Zoekopdrachten", hourlyQuotaLabel = "API-budget per uur",
         quotaResets = "Reset over %s",
         quotaUnknown = "Zoek of open een app om te zien wat er over is",
@@ -1892,8 +1874,6 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         themeLight = "☀️  Licht", themeDark = "🌙  Donker", themeAmoled = "🖤  AMOLED",
         themeMinimal = "◾  Minimaal", themeSunset = "🌅  Zonsondergang",
         themeCustomLabel = "🎨  Aangepast",
-        themeLiquidGlassDark = "🔮  Liquid Glass Dark",
-        themeLiquidGlassLight = "🪟  Liquid Glass Light",
         liquidGlassSection = "LIQUID GLASS", accentColor = "Accentkleur",
         releasesSection = "VERSIES", viewOn = "Bekijk op",
         compareWithApp = "Vergelijken met andere app",
@@ -1971,6 +1951,7 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         tokenRequired = "GitHub araması için gerekli",
         saveToken = "Jetonu Kaydet", versionLabel = "Sürüm",
         showTokenLabel = "Belirteci göster", hideTokenLabel = "Belirteci gizle", copyTokenLabel = "Belirteci kopyala",
+        tokenRejectedDesc = "GitHub bu belirteci reddetti (401). Süresi dolmuş, iptal edilmiş veya yanlış yazılmış — değiştirilene ya da silinene kadar GitHub anonim çalışır.",
         searchQuotaLabel = "Arama istekleri", hourlyQuotaLabel = "Saatlik API bütçesi",
         quotaResets = "%s içinde sıfırlanır",
         quotaUnknown = "Kalanı görmek için arama yapın veya bir uygulama açın",
@@ -2022,8 +2003,6 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         themeLight = "☀️  Açık", themeDark = "🌙  Koyu", themeAmoled = "🖤  AMOLED",
         themeMinimal = "◾  Minimal", themeSunset = "🌅  Gün Batımı",
         themeCustomLabel = "🎨  Özel",
-        themeLiquidGlassDark = "🔮  Liquid Glass Dark",
-        themeLiquidGlassLight = "🪟  Liquid Glass Light",
         liquidGlassSection = "LIQUID GLASS", accentColor = "Vurgu Rengi",
         releasesSection = "SÜRÜMLER", viewOn = "Görüntüle:",
         compareWithApp = "Başka bir uygulamayla karşılaştır",
@@ -2102,6 +2081,7 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         tokenRequired = "Wymagany do wyszukiwania w GitHub",
         saveToken = "Zapisz Token", versionLabel = "Wersja",
         showTokenLabel = "Pokaż token", hideTokenLabel = "Ukryj token", copyTokenLabel = "Kopiuj token",
+        tokenRejectedDesc = "GitHub odrzucił ten token (401). Wygasł, został cofnięty lub jest błędnie wpisany — GitHub działa anonimowo do czasu wymiany lub usunięcia tokenu.",
         searchQuotaLabel = "Zapytania wyszukiwania", hourlyQuotaLabel = "Godzinny limit API",
         quotaResets = "Reset za %s",
         quotaUnknown = "Wyszukaj lub otwórz aplikację, aby zobaczyć, ile zostało",
@@ -2153,8 +2133,6 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         themeLight = "☀️  Jasny", themeDark = "🌙  Ciemny", themeAmoled = "🖤  AMOLED",
         themeMinimal = "◾  Minimalny", themeSunset = "🌅  Zachód słońca",
         themeCustomLabel = "🎨  Niestandardowy",
-        themeLiquidGlassDark = "🔮  Liquid Glass Dark",
-        themeLiquidGlassLight = "🪟  Liquid Glass Light",
         liquidGlassSection = "LIQUID GLASS", accentColor = "Kolor akcentu",
         releasesSection = "WYDANIA", viewOn = "Otwórz:",
         compareWithApp = "Porównaj z inną aplikacją",
@@ -2232,6 +2210,7 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         tokenRequired = "Krävs för GitHub-sökning",
         saveToken = "Spara Token", versionLabel = "Version",
         showTokenLabel = "Visa token", hideTokenLabel = "Dölj token", copyTokenLabel = "Kopiera token",
+        tokenRejectedDesc = "GitHub avvisade denna token (401). Den har gått ut, återkallats eller skrivits fel — GitHub körs anonymt tills den byts ut eller rensas.",
         searchQuotaLabel = "Sökförfrågningar", hourlyQuotaLabel = "API-budget per timme",
         quotaResets = "Återställs om %s",
         quotaUnknown = "Sök eller öppna en app för att se vad som är kvar",
@@ -2283,8 +2262,6 @@ fun stringsForLanguage(language: String): AppStrings = when (language) {
         themeLight = "☀️  Ljust", themeDark = "🌙  Mörkt", themeAmoled = "🖤  AMOLED",
         themeMinimal = "◾  Minimalt", themeSunset = "🌅  Solnedgång",
         themeCustomLabel = "🎨  Anpassat",
-        themeLiquidGlassDark = "🔮  Liquid Glass Dark",
-        themeLiquidGlassLight = "🪟  Liquid Glass Light",
         liquidGlassSection = "LIQUID GLASS", accentColor = "Accentfärg",
         releasesSection = "VERSIONER", viewOn = "Öppna på",
         compareWithApp = "Jämför med annan app",

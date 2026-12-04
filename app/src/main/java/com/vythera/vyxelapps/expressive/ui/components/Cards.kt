@@ -1,5 +1,7 @@
 package com.vythera.vyxelapps.expressive.ui.components
 
+import com.vythera.vyxelapps.expressive.ui.theme.LocalInsideGlass
+
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -60,16 +62,17 @@ fun AppRailCard(
         label = "cardCorner",
     )
     val scale by rememberPressScale(interaction)
+    val cardShape = RoundedCornerShape(corner)
 
     Column(
         modifier = modifier
             .width(168.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .glassSurface(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(corner))
+            .glassSurface(MaterialTheme.colorScheme.surfaceContainer, cardShape)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(14.dp),
     ) {
-        AppIcon(item = item, size = 64.dp)
+        AppIcon(item = item, size = 64.dp, shared = true)
         Spacer(Modifier.height(12.dp))
         Text(
             text = item.displayName,
@@ -88,7 +91,7 @@ fun AppRailCard(
             modifier = Modifier.height(34.dp),
         )
         Spacer(Modifier.height(10.dp))
-        MetaRow(item)
+        androidx.compose.runtime.CompositionLocalProvider(LocalInsideGlass provides true) { MetaRow(item) }
     }
 }
 
@@ -100,67 +103,25 @@ fun AppListRow(
     modifier: Modifier = Modifier,
     trailing: @Composable (() -> Unit)? = null,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val scale by rememberPressScale(interaction, pressedScale = 0.98f)
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .glassSurface(MaterialTheme.colorScheme.surfaceContainerLow, VyxelShapeTokens.Card)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AppIcon(item = item, size = 56.dp)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = item.displayName,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (item.verified) {
-                    Spacer(Modifier.width(5.dp))
-                    Icon(
-                        Icons.Filled.Verified,
-                        contentDescription = com.vythera.vyxelapps.expressive.ui
-                            .LocalExpressiveStrings.current.verified,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(15.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = item.displaySummary.ifBlank { item.packageName.orEmpty() },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(8.dp))
-            MetaRow(item)
-        }
-        if (trailing != null) {
-            Spacer(Modifier.width(10.dp))
-            trailing()
+    androidx.compose.foundation.layout.Box(modifier) {
+        if(item.id.startsWith("installed:")) {
+            com.vythera.vyxelapps.store.ReferenceAppRow(item,onClick) {trailing?.invoke()}
+        } else {
+            com.vythera.vyxelapps.store.ReferenceRepoCard(item,onClick,showView=trailing==null,trailing={trailing?.invoke()})
         }
     }
 }
-
 /** Source badge plus whichever popularity signal this source actually provides. */
 @Composable
 private fun MetaRow(item: AppItem) {
     Row(
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        SourceBadge(item.source, compact = true)
+        // The badge takes what is left after the stat has been measured, so a long
+        // source name shortens rather than pushing the figure off the card.
+        SourceBadge(item.source, compact = true, modifier = Modifier.weight(1f, fill = false))
 
         when {
             item.stars > 0 -> MetaStat(Icons.Filled.Star, formatCount(item.stars.toLong()))
@@ -192,6 +153,8 @@ private fun MetaStat(icon: androidx.compose.ui.graphics.vector.ImageVector, labe
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }

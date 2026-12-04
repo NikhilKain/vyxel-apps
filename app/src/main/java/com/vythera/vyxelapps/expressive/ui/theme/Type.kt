@@ -111,9 +111,32 @@ val LocalVyxelTextStyles = androidx.compose.runtime.staticCompositionLocalOf {
 
 /**
  * These styles sit outside the Material type scale, so swapping `Typography` alone
- * leaves them in the stock font — which is why rail headers stayed sans-serif under
- * Cyberpunk while everything around them turned to Orbitron. Routing them through a
- * `CompositionLocal` lets a skin restyle them along with the rest.
+ * leaves them in the stock font. Routing them through a `CompositionLocal` lets a
+ * skin restyle them along with the rest.
  */
 val VyxelTextStyles: VyxelTextStyleSet
     @Composable get() = LocalVyxelTextStyles.current
+
+/**
+ * The type scale with letter-spacing removed for scripts that join their letters.
+ *
+ * The display and headline roles are tracked tight for Latin faces. Arabic is a
+ * connected script: spacing its letters apart breaks the joins, and Compose then
+ * measures the word narrower than it draws — so a one-word title such as
+ * "التحديثات" wrapped mid-word onto a second line. Devanagari conjuncts break the
+ * same way. Latin and Cyrillic keep the tuned spacing.
+ */
+fun Typography.forActiveScript(): Typography {
+    if (com.vythera.vyxelapps.i18n.activeLatinScript) return this
+    fun TextStyle.flat() = copy(letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified)
+    return copy(
+        displayLarge = displayLarge.flat(), displayMedium = displayMedium.flat(),
+        displaySmall = displaySmall.flat(), headlineLarge = headlineLarge.flat(),
+        headlineMedium = headlineMedium.flat(), headlineSmall = headlineSmall.flat(),
+        titleLarge = titleLarge.flat(), titleMedium = titleMedium.flat(),
+        titleSmall = titleSmall.flat(), bodyLarge = bodyLarge.flat(),
+        bodyMedium = bodyMedium.flat(), bodySmall = bodySmall.flat(),
+        labelLarge = labelLarge.flat(), labelMedium = labelMedium.flat(),
+        labelSmall = labelSmall.flat(),
+    )
+}

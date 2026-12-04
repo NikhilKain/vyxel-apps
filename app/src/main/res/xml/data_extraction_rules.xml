@@ -11,6 +11,7 @@
     <cloud-backup>
         <exclude domain="sharedpref" path="vyxel_prefs.xml" />
         <exclude domain="sharedpref" path="vyxel_secure.xml" />
+        <exclude domain="sharedpref" path="vyxel_local_accounts.xml" />
         <exclude domain="sharedpref" path="gh_search_cache.xml" />
         <exclude domain="sharedpref" path="metadata_cache.xml" />
         <exclude domain="sharedpref" path="apk_presence.xml" />
@@ -18,6 +19,7 @@
     <device-transfer>
         <exclude domain="sharedpref" path="vyxel_prefs.xml" />
         <exclude domain="sharedpref" path="vyxel_secure.xml" />
+        <exclude domain="sharedpref" path="vyxel_local_accounts.xml" />
         <exclude domain="sharedpref" path="gh_search_cache.xml" />
         <exclude domain="sharedpref" path="metadata_cache.xml" />
         <exclude domain="sharedpref" path="apk_presence.xml" />

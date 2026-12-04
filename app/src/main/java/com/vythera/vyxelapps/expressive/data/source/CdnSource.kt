@@ -116,6 +116,8 @@ class CdnSource(context: Context) {
             // pre-warm — and inventing a key here would send every module detail
             // lookup off to fetch a 404.
             SourceId.Aurora, SourceId.Aptoide, SourceId.ApkPure,
+            SourceId.Uptodown, SourceId.ApkMirror,
+            SourceId.Repos, SourceId.TapTap,
             SourceId.MagiskAlt, SourceId.Googlers,
             SourceId.XposedRepo, SourceId.MagiskLegacy -> return null
         }
@@ -137,6 +139,20 @@ class CdnSource(context: Context) {
 
         val safeApk = apkUrl.orEmptySafe()
         val safeSummary = summary.orEmptySafe()
+        val safeHome = homepage.orEmptySafe()
+        // The index ships repo-host entries with `source_code` empty and the repo in
+        // `homepage` — every one of its GitHub rows does. The release lookup finds
+        // the repo through the source-code URL, so without this every GitHub app on
+        // Home resolved to nothing and showed "No APK", while the same app from a
+        // live search (which carries the repo URL) installed fine.
+        val repoHome = safeHome.takeIf { home ->
+            when (mapped) {
+                SourceId.GitHub -> home.contains("github.com/", ignoreCase = true)
+                SourceId.GitLab -> home.contains("gitlab.com/", ignoreCase = true)
+                SourceId.Codeberg -> home.contains("codeberg.org/", ignoreCase = true)
+                else -> false
+            }
+        }
         // Index ids are "<source>:<package>"; the package half is what matters.
         val pkg = id.orEmptySafe().substringAfter(':', "").takeIf { it.isNotBlank() }
 
@@ -153,8 +169,8 @@ class CdnSource(context: Context) {
             categories = categories ?: emptyList(),
             stars = stars,
             downloadUrl = safeApk.takeIf { it.isNotBlank() },
-            website = homepage.orEmptySafe().takeIf { it.isNotBlank() },
-            sourceCodeUrl = sourceCode.orEmptySafe().takeIf { it.isNotBlank() },
+            website = safeHome.takeIf { it.isNotBlank() },
+            sourceCodeUrl = sourceCode.orEmptySafe().takeIf { it.isNotBlank() } ?: repoHome,
             // A repo entry with no APK in the index still needs a release lookup.
             // Anything installable that arrived without an APK needs resolving.
             //

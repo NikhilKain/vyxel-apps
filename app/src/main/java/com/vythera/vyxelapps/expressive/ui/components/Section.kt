@@ -32,6 +32,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import com.vythera.vyxelapps.expressive.ui.theme.LocalVyxelSkin
+import com.vythera.vyxelapps.expressive.ui.theme.VyxelSkin
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
@@ -52,10 +56,20 @@ fun SectionHeader(
     source: SourceId? = null,
     onSeeAll: (() -> Unit)? = null,
 ) {
+    val ink = MaterialTheme.colorScheme.onSurface
+    val ruled = false
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp),
+            .padding(horizontal = 24.dp)
+            .then(
+                if (ruled) Modifier
+                    .drawBehind {
+                        drawLine(ink, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
+                    }
+                    .padding(top = 12.dp)
+                else Modifier
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (source != null) {
@@ -200,21 +214,4 @@ fun EmptyState(
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
     }
-}
-
-/** Slide-in wrapper used for transient rows (selection bars, banners). */
-@Composable
-fun SlideInRow(
-    visible: Boolean,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(VyxelMotion.fade()) +
-            slideInHorizontally(VyxelMotion.expressive()) { it / 3 },
-        exit = fadeOut(VyxelMotion.fade(150)) +
-            slideOutHorizontally(VyxelMotion.expressive()) { it / 3 },
-        modifier = modifier,
-    ) { content() }
 }

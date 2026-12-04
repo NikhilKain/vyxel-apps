@@ -8,11 +8,15 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onStart
 
-class GitHubScanRepository(private val service: GitHubScanService) {
+class GitHubScanRepository(
+    private val service: GitHubScanService,
+    /** The "Show pre-releases" setting. Off, a beta is never offered as an update. */
+    private val includePrereleases: Boolean = false,
+) {
 
     suspend fun updates(apps: List<ScannedApp>, extraApps: List<GHApp> = emptyList()) = flow {
         val checks = mutableListOf<Flow<List<AppScanResult>>>()
-        (GitHubApps + extraApps).forEach { app ->
+        (extraApps + GitHubApps).distinctBy {it.packageName}.forEach { app ->
             apps.find { it.packageName == app.packageName }?.let { installed ->
                 checks.add(
                     checkApp(apps, app.user, app.repo, app.packageName, installed.version, app.extra)
@@ -39,7 +43,7 @@ class GitHubScanRepository(private val service: GitHubScanService) {
         extra: Regex?
     ) = flow {
         val releases = service.getReleases(user, repo)
-            .filter { !it.prerelease }
+            .filter { includePrereleases || !it.prerelease }
             .filter { findApkAsset(it.assets).isNotEmpty() }
 
         // Pick highest version (not just most-recently-published — patches for old versions

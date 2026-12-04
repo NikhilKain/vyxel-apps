@@ -44,11 +44,16 @@ fun VyxelTheme(
     dynamicColor: Boolean = true,
     motionIntensity: MotionIntensity = MotionIntensity.Balanced,
     /**
-     * A premium look shared with Classic. When set to anything but
-     * [VyxelSkin.Default] it supplies the palette, silhouette and type outright, and
-     * [themeMode] / [dynamicColor] no longer apply — the skin *is* the theme.
+     * The app's look, shared with Classic. The open-core build only has
+     * [VyxelSkin.Default], which leaves [themeMode] and [dynamicColor] in charge.
      */
     skin: VyxelSkin = VyxelSkin.Default,
+    /**
+     * The user's accent, from the colour wheel. Grows the whole scheme when set and
+     * takes precedence over dynamic colour — picking a colour is a stronger statement
+     * than having a wallpaper.
+     */
+    accent: Color? = null,
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -60,7 +65,12 @@ fun VyxelTheme(
     val context = LocalContext.current
     val supportsDynamic = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-    val scheme: ColorScheme = skin.colorScheme ?: when {
+    val skinDark = dark
+
+    val baseScheme: ColorScheme = skin.colorSchemeFor(skinDark, accent) ?: when {
+        accent != null -> seedColorScheme(accent, dark).let {
+            if (themeMode == ThemeMode.Amoled) it.toAmoled() else it
+        }
         dynamicColor && supportsDynamic && dark -> {
             val d = dynamicDarkColorScheme(context)
             if (themeMode == ThemeMode.Amoled) d.toAmoled() else d
@@ -70,6 +80,13 @@ fun VyxelTheme(
         dark -> VyxelDarkColors
         else -> VyxelLightColors
     }
+    // AMOLED black is applied first so the saturated tints below sit on true black
+    // rather than being greyed over.
+    val schemeIsDark = dark
+    val blackOut = (amoledBlackOn() || themeMode == ThemeMode.Amoled) && schemeIsDark
+    val grounded = if (blackOut) baseScheme.blackedOut(skin.isGlass) else baseScheme
+    val saturate = saturatedColoursOn()
+    val scheme = if (skin == VyxelSkin.Default && saturate) grounded.saturated(dark) else grounded
 
     val accents = VyxelAccents(
         glowA = scheme.primary,
@@ -86,8 +103,8 @@ fun VyxelTheme(
     // app, custom repos, the library — and they came out dark-on-dark, or light text
     // on a light scheme. Deriving the palette from the live scheme keeps them legible
     // in every mode, including dynamic colour.
-    val classicPalette = skin.palette ?: scheme.toAppThemeColors(dark)
-    val typography = skin.typographyFor(VyxelTypography)
+    val classicPalette = skin.paletteFor(skinDark) ?: scheme.toAppThemeColors(dark)
+    val typography = skin.typographyFor(VyxelTypography).forActiveScript()
 
     CompositionLocalProvider(
         LocalMotionIntensity provides motionIntensity,
@@ -116,7 +133,7 @@ fun VyxelTheme(
  * scheme translated into that shape. Mirrors `dynamicAppThemeColors`, which does the
  * same job for wallpaper colours on the Classic side.
  */
-private fun ColorScheme.toAppThemeColors(dark: Boolean) =
+internal fun ColorScheme.toAppThemeColors(dark: Boolean) =
     com.vythera.vyxelapps.AppThemeColors(
         bgPrimary = background,
         bgSurface = surface,
@@ -138,7 +155,7 @@ private fun ColorScheme.toAppThemeColors(dark: Boolean) =
     )
 
 /** Collapses a scheme's surface stack to true black, keeping its accent ramp. */
-private fun ColorScheme.toAmoled(): ColorScheme = copy(
+fun ColorScheme.toAmoled(): ColorScheme = copy(
     background = Color.Black,
     surface = Color.Black,
     surfaceContainerLowest = Color.Black,

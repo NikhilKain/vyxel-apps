@@ -1,8 +1,13 @@
 package com.vythera.vyxelapps.expressive.ui.components
 
+import com.vythera.vyxelapps.expressive.ui.theme.Sym
+import androidx.compose.material.icons.automirrored.filled.Launch
+import com.vythera.vyxelapps.expressive.ui.theme.glassSurface
+import com.vythera.vyxelapps.expressive.ui.theme.glassActionFill
+import com.vythera.vyxelapps.expressive.ui.theme.glassActionInk
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -14,29 +19,28 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Launch
 import androidx.compose.material.icons.filled.Upgrade
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -79,24 +83,28 @@ fun InstallButton(
         action == InstallAction.Unavailable -> scheme.surfaceContainerHigh
         else -> scheme.primaryContainer
     }
-    val onContainer = when {
+    val onContainer = glassActionInk(when {
         state is DownloadState.Failed -> scheme.onErrorContainer
         action == InstallAction.Open -> scheme.onSecondaryContainer
         action == InstallAction.Update -> scheme.onTertiaryContainer
         action == InstallAction.Unavailable -> scheme.onSurfaceVariant
         else -> scheme.onPrimaryContainer
-    }
+    })
 
     val busy = state is DownloadState.Connecting ||
         state is DownloadState.Downloading ||
         state is DownloadState.Installing
 
-    val progress = (state as? DownloadState.Downloading)?.progress ?: 0f
-    val animatedProgress by animateFloatAsState(
-        targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = VyxelMotion.smooth(),
-        label = "installProgress",
-    )
+    val progress = (state as? DownloadState.Downloading)?.progress ?: if (state == DownloadState.Installing) 1f else 0f
+    // Animated forward only. animateFloatAsState eased from wherever the last download
+    // ended, so the next one's fill visibly swept backwards before it started; outside
+    // a download the track snaps to empty instead.
+    val fill = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(progress, state is DownloadState.Downloading) {
+        val target = progress.coerceIn(0f, 1f)
+        if (state !is DownloadState.Downloading || target < fill.value) fill.snapTo(target)
+        else fill.animateTo(target, VyxelMotion.smooth())
+    }
 
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Box(
@@ -105,7 +113,7 @@ fun InstallButton(
             .height(if (compact) 38.dp else 48.dp)
             .defaultMinSize(minWidth = if (compact) 96.dp else 132.dp)
             .clip(VyxelShapeTokens.Pill)
-            .background(container)
+            .glassSurface(glassActionFill(container), VyxelShapeTokens.Pill)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -129,14 +137,17 @@ fun InstallButton(
             },
         contentAlignment = Alignment.Center,
     ) {
-        // Progress fill rides inside the same pill.
+        // Progress fill rides inside the same pill. Drawn within the pill's own bounds:
+        // as a child sized by fillMaxWidth(progress) it widened the pill as the download
+        // advanced, so a right-aligned button grew leftwards across its row.
         if (state is DownloadState.Downloading && progress >= 0f) {
+            val fillColor = onContainer.copy(alpha = 0.20f)
             Box(
                 Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(animatedProgress)
-                    .align(Alignment.CenterStart)
-                    .background(onContainer.copy(alpha = 0.20f))
+                    .matchParentSize()
+                    .drawBehind {
+                        drawRect(fillColor, size = androidx.compose.ui.geometry.Size(size.width * fill.value, size.height))
+                    }
             )
         }
 
@@ -190,13 +201,13 @@ fun InstallButton(
 private enum class ButtonFace(
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
 ) {
-    Install(Icons.Filled.Download),
-    Update(Icons.Filled.Upgrade),
-    Open(Icons.Filled.Launch),
-    Done(Icons.Filled.Check),
-    Retry(Icons.Filled.ErrorOutline),
-    Unavailable(Icons.Filled.ErrorOutline),
-    Working(Icons.Filled.Download);
+    Install(Sym.Download),
+    Update(Sym.Upgrade),
+    Open(Sym.Launch),
+    Done(Sym.Check),
+    Retry(Sym.ErrorOutline),
+    Unavailable(Sym.ErrorOutline),
+    Working(Sym.Download);
 
     /**
      * Resolved per composition, not stored on the enum: the enum is a process-wide

@@ -1,0 +1,13 @@
+<resources>
+<string name="widget_search_compact_label">Vyxel · Search · Small</string>
+<string name="widget_updates_compact_label">Vyxel · Updates · Small</string>
+<string name="widget_tracked_compact_label">Vyxel · Tracked · Small</string>
+<string name="widget_search_compact_title">Search</string>
+<string name="widget_search_compact_caption">Find apps</string>
+<string name="widget_updates_compact_title">Updates</string>
+<string name="widget_updates_compact_caption">Saved releases</string>
+<string name="widget_tracked_compact_title">Tracked</string>
+<string name="widget_tracked_compact_caption">Your watchlist</string>
+<string name="widget_compact_option">Small · 2×1</string>
+<string name="widget_full_option">Full size</string>
+</resources>

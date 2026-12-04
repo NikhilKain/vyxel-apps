@@ -28,7 +28,9 @@ class VyxelApp : Application(), ImageLoaderFactory, coil3.SingletonImageLoader.F
 
     override fun onCreate() {
         super.onCreate()
+        RemovedSourcesMigration.beforeStartup(this)
         com.vythera.vyxelapps.expressive.core.net.Net.init(this)
+        RemovedSourcesMigration.cleanCache(this)
         createNotificationChannel()
         scheduleUpdateChecks()
     }
@@ -43,8 +45,9 @@ class VyxelApp : Application(), ImageLoaderFactory, coil3.SingletonImageLoader.F
                     )
                 )
             }
+            // Both Coil generations coexist; bound their combined image budget.
             .memoryCache {
-                coil3.memory.MemoryCache.Builder().maxSizePercent(context, 0.25).build()
+                coil3.memory.MemoryCache.Builder().maxSizeBytes(32L * 1024 * 1024).build()
             }
             .diskCache {
                 coil3.disk.DiskCache.Builder()
@@ -57,7 +60,7 @@ class VyxelApp : Application(), ImageLoaderFactory, coil3.SingletonImageLoader.F
 
     /** Coil 2 loader used by the Classic UI. */
     override fun newImageLoader() = ImageLoader.Builder(this)
-        .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.30).build() }
+        .memoryCache { MemoryCache.Builder(this).maxSizeBytes(16 * 1024 * 1024).build() }
         .diskCache {
             DiskCache.Builder()
                 .directory(cacheDir.resolve("img"))

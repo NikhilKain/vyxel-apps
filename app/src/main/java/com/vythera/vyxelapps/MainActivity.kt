@@ -1,171 +1,156 @@
 package com.vythera.vyxelapps
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.os.Build
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
-import androidx.compose.ui.graphics.Color
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.vythera.vyxelapps.expressive.data.toGitHubRepo
+import com.vythera.vyxelapps.expressive.ui.StoreViewModel
+import com.vythera.vyxelapps.store.LocalAccountViewModel
+import com.vythera.vyxelapps.store.VyxelStore
 import java.util.Locale
 
+/** Single native store UI. Catalog, download, install and update engines are unchanged. */
 class MainActivity : ComponentActivity() {
-
-    private val requestNotifPermission = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { /* system handles grant/deny state; no further action needed */ }
-
+    private companion object {
+        /** The language the activity was last recreated for, so a mismatch can never loop. */
+        @Volatile var recreatedFor: String? = null
+    }
+    private var widgetRequest by mutableStateOf<WidgetRequest?>(null)
+    // Update alerts need this on Android 13+; the system remembers the answer.
+    private val requestNotifications=registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
     override fun attachBaseContext(newBase: Context) {
-        val prefs    = newBase.getSharedPreferences("vyxel_prefs", Context.MODE_PRIVATE)
-        val langCode = prefs.getString("user_language_code", "en") ?: "en"
-        val locale   = Locale.forLanguageTag(langCode)
-        Locale.setDefault(locale)
-        val config   = Configuration(newBase.resources.configuration)
-        config.setLocale(locale)
+        val code=newBase.getSharedPreferences("vyxel_prefs",Context.MODE_PRIVATE).getString("user_language_code","en") ?: "en"
+        val locale=Locale.forLanguageTag(code);Locale.setDefault(locale)
+        val config=Configuration(newBase.resources.configuration);config.setLocale(locale)
         super.attachBaseContext(newBase.createConfigurationContext(config))
     }
-
-    /**
-     * Full-bleed: the status bar is hidden so hero art and the premium skins'
-     * backgrounds run to the top of the screen. Swiping from the edge brings the bars
-     * back transiently, which is what users expect — hiding them with no way back
-     * would take the clock and battery with them.
-     */
-    private fun hideStatusBar() {
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.statusBars())
-            systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent);setIntent(intent);widgetRequest=WidgetPack.request(intent)
+    }
+    override fun onResume() {super.onResume();AdminCheckIn.onResume();com.vythera.vyxelapps.expressive.install.InstallResultReceiver.onAppResumed(this)}
+    override fun onPause() {com.vythera.vyxelapps.expressive.install.InstallResultReceiver.onAppPaused();AdminCheckIn.onPause();super.onPause()}
+    override fun onStop() {
+        if(android.os.Build.VERSION.SDK_INT>=33) {
+            (window.decorView.getTag(R.id.vyxel_launch_ripple_tag) as? com.vythera.vyxelapps.store.LiquidRippleEffect)?.cancel()
         }
+        super.onStop()
     }
 
-    /**
-     * The system restores the bars whenever the window loses and regains focus — after
-     * a permission dialog, the recents switcher, or an install prompt. Re-applying on
-     * focus is what makes the choice stick instead of surviving only until the first
-     * interruption.
-     */
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) hideStatusBar()
-    }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-
-        hideStatusBar()
-        // Without this the punch-hole/notch strip stays a black bar once the status
-        // bar is hidden: the window is laid out below the cutout, so the background
-        // simply is not painted up there.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            window.attributes = window.attributes.apply {
-                layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+    /** Original Vyxel launch: the splash icon grows while the liquid ripple spreads from it. */
+    private fun configureLaunchAnimation(savedInstanceState: Bundle?) {
+        if(savedInstanceState!=null || widgetRequest!=null || !android.animation.ValueAnimator.areAnimatorsEnabled()) return
+        if(android.os.Build.VERSION.SDK_INT>=31) {
+            splashScreen.setOnExitAnimationListener { splash ->
+                var removed=false
+                val remove=Runnable {if(!removed) {removed=true;splash.remove()}}
+                try {
+                    val icon=runCatching {splash.iconView}.getOrNull()
+                    val location=IntArray(2)
+                    icon?.getLocationInWindow(location)
+                    com.vythera.vyxelapps.store.LiquidRippleLauncher.trigger(window.decorView,
+                        icon?.let {location[0]+it.width/2f},icon?.let {location[1]+it.height/2f})
+                    icon?.animate()?.scaleX(1.25f)?.scaleY(1.25f)?.setDuration(450L)
+                        ?.setInterpolator(android.view.animation.DecelerateInterpolator())?.start()
+                    splash.animate().alpha(0f).setDuration(450L)
+                        .setInterpolator(android.view.animation.AccelerateInterpolator()).withEndAction(remove).start()
+                    window.decorView.postDelayed(remove,850L)
+                } catch(_: Exception) {remove.run()}
             }
+        } else {
+            window.decorView.post {if(!isFinishing && !isDestroyed) com.vythera.vyxelapps.store.LiquidRippleLauncher.trigger(window.decorView)}
         }
+    }
 
+    /** Set once the real UI (or the start-up error) has composed; releases the splash. */
+    @Volatile private var contentReady=false
+
+    /**
+     * Keeps the system splash up while saved state loads in the background, so the first frame people see is Home in their own theme,
+     * not a loading screen or Material standing in for it. The main thread stays free, so
+     * the splash and its ripple exit stay smooth. Capped so a stuck load never holds the app.
+     */
+    private fun holdFirstFrameUntilReady() {
+        val content=findViewById<android.view.View>(android.R.id.content)
+        val giveUpAt=android.os.SystemClock.uptimeMillis()+5_000
+        content.viewTreeObserver.addOnPreDrawListener(object: android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if(!contentReady && android.os.SystemClock.uptimeMillis()<giveUpAt) return false
+                content.viewTreeObserver.removeOnPreDrawListener(this)
+                return true
+            }
+        })
+    }
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState);enableEdgeToEdge();widgetRequest=WidgetPack.request(intent)
+        configureLaunchAnimation(savedInstanceState)
+        holdFirstFrameUntilReady()
+        AdminCheckIn.start(this)
         setContent {
-            // Single observable source of truth; seeded from disk so the correct
-            // shell renders on the first frame instead of flashing Classic.
-            val uiStyleState = UiStylePrefs.state(this@MainActivity)
-            val uiStyle = uiStyleState.value
-
-            if (uiStyle == UiStyle.Expressive) {
-                val storeViewModel: com.vythera.vyxelapps.expressive.ui.StoreViewModel = viewModel()
-                // Same AppViewModel instance the Classic shell uses, so search and
-                // update state survive switching skins.
-                val sharedViewModel: AppViewModel = viewModel()
-                val expressiveSettings by storeViewModel.settings.collectAsStateWithLifecycle()
-                // Language comes from the shared Classic settings, so picking one in
-                // either shell switches both. Expressive reads shared vocabulary from
-                // LocalStrings and its own copy from LocalExpressiveStrings.
-                val language = sharedViewModel.state.settings.language
-                // Expressive's premium skins are Classic's PRO themes and share its
-                // licence. The shell resets a stored-but-unlicensed skin, but that
-                // takes a frame; rendering Default here means a locked theme is never
-                // painted at all, matching the guard AppViewModel applies on load.
-                val proUnlocked = sharedViewModel.state.liquidGlassUnlocked
-                val skin = expressiveSettings.skin.takeIf {
-                    proUnlocked || !it.isPremium
-                } ?: com.vythera.vyxelapps.expressive.ui.theme.VyxelSkin.Default
-                CompositionLocalProvider(
-                    LocalStrings provides stringsForLanguage(language),
-                    com.vythera.vyxelapps.expressive.ui.LocalExpressiveStrings provides
-                        com.vythera.vyxelapps.expressive.ui.expressiveStringsFor(language),
-                ) {
-                    com.vythera.vyxelapps.expressive.ui.theme.VyxelTheme(
-                        themeMode = expressiveSettings.themeMode,
-                        dynamicColor = expressiveSettings.dynamicColor,
-                        motionIntensity = expressiveSettings.motionIntensity,
-                        skin = skin,
-                    ) {
-                        com.vythera.vyxelapps.expressive.ui.ExpressiveShell(
-                            viewModel = storeViewModel,
-                            appViewModel = sharedViewModel,
-                            onSwitchToClassic = {
-                                UiStylePrefs.set(this@MainActivity, UiStyle.Classic)
-                            },
-                        )
-                    }
-                }
+            val accounts: LocalAccountViewModel = viewModel()
+            val store: StoreViewModel = viewModel()
+            val app: AppViewModel = viewModel()
+            if(!app.initialized) {
+                // Normally never drawn: the system splash covers this wait. It shows only for
+                // a start-up error (with Retry), or if loading outlasts the splash's cap.
+                if(app.initializationError!=null) SideEffect {contentReady=true}
+                com.vythera.vyxelapps.store.StartupScreen(app.initializationError) {viewModelStore.clear();recreate()}
                 return@setContent
             }
-
-            // Hoist the ViewModel to the top so its init fires immediately,
-            // starting loadAll() while the splash is still playing.
-            val appViewModel: AppViewModel = viewModel()
-            val settings = appViewModel.state.settings
-
-            LaunchedEffect(Unit) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    val granted = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
-                        PackageManager.PERMISSION_GRANTED
-                    if (!granted) requestNotifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
+            SideEffect {contentReady=true}
+            LaunchedEffect(accounts,store,app) {
+                val bridge=com.vythera.vyxelapps.store.sync.AppSyncBridge(store,app,accounts)
+                store.syncBridge=bridge
+                accounts.attach(bridge)
             }
-
-            val screen = when {
-                !settings.hasSeenOnboarding && settings.githubToken.isEmpty() -> "TOKEN_SETUP"
-                else -> "HOME"
+            LaunchedEffect(store,app) {
+                store.installedSnapshot.collect {snapshot -> if(snapshot!=null) app.reconcileInstalled(snapshot)}
             }
-
-            Surface(color = Color.Black) {
-                Crossfade(
-                    targetState   = screen,
-                    animationSpec = tween(durationMillis = 500),
-                    label         = "nav"
-                ) { s ->
-                    when (s) {
-                        "TOKEN_SETUP" -> GitHubTokenOnboarding(
-                            onSave = { token ->
-                                appViewModel.updateSettings(
-                                    settings.copy(githubToken = token, hasSeenOnboarding = true)
-                                )
-                            },
-                            onSkip = {
-                                appViewModel.updateSettings(
-                                    settings.copy(hasSeenOnboarding = true)
-                                )
-                            }
-                        )
-                        else -> HomeScreen(viewModel = appViewModel)
+            DisposableEffect(store,app) {
+                store.onInstalled={item,path,pkg -> app.recordInstall(item.toGitHubRepo(),item.version.orEmpty(),path,pkg)}
+                store.onUninstalled={app.clearRemovedApps()}
+                val observer=androidx.lifecycle.LifecycleEventObserver {_,event ->
+                    if(event==androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                        store.refreshInstalled()
+                        app.refreshUpdatesIfStale()
                     }
+                    if(event==androidx.lifecycle.Lifecycle.Event.ON_STOP) app.flushNavGlassSettings()
+                    // Leaving the app is the last good moment to back up.
+                    if(event==androidx.lifecycle.Lifecycle.Event.ON_PAUSE) accounts.flush()
                 }
+                lifecycle.addObserver(observer)
+                onDispose {lifecycle.removeObserver(observer);store.onInstalled=null;store.onUninstalled=null}
+            }
+            // Derived, so the root only recomposes when the language itself changes.
+            val language by remember(app) {derivedStateOf {app.state.settings.language}}
+            // Apply the chosen language to the activity's locale too (dates, numbers and
+            // right-to-left layout), then recreate once so the configuration takes hold.
+            LaunchedEffect(language) {
+                val code=translationCodeFor(language)
+                val prefs=getSharedPreferences("vyxel_prefs",Context.MODE_PRIVATE)
+                if(prefs.getString("user_language_code","en")!=code) prefs.edit().putString("user_language_code",code).commit()
+                if(resources.configuration.locales[0].language!=code && recreatedFor!=code) {recreatedFor=code;recreate()}
+            }
+            LaunchedEffect(Unit) {
+                if(android.os.Build.VERSION.SDK_INT>=33 &&
+                    checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    requestNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+            val tr=remember(language) {com.vythera.vyxelapps.i18n.translatorFor(language)}
+            val strings=remember(language) {com.vythera.vyxelapps.i18n.fillEnglishDefaults(stringsForLanguage(language).copy(),tr)}
+            val nav=remember(language) {com.vythera.vyxelapps.i18n.fillEnglishDefaults(navStringsForLanguage(language).copy(),tr)}
+            val expressive=remember(language) {com.vythera.vyxelapps.i18n.fillEnglishDefaults(com.vythera.vyxelapps.expressive.ui.expressiveStringsFor(language).copy(),tr)}
+            LaunchedEffect(language) {store.currentLanguage=language;store.setStrings(expressive)}
+            CompositionLocalProvider(LocalStrings provides strings,LocalNavStrings provides nav,
+                com.vythera.vyxelapps.expressive.ui.LocalExpressiveStrings provides expressive,
+                com.vythera.vyxelapps.i18n.LocalTr provides tr) {
+                com.vythera.vyxelapps.store.ProvideUiScale {VyxelStore(accounts,store,app,widgetRequest) {widgetRequest=null;intent.removeExtra(WidgetPack.EXTRA_DESTINATION)}}
+                AdminCheckIn.lock?.let {lock -> com.vythera.vyxelapps.expressive.ui.theme.VyxelTheme {AdminLockScreen(lock)}}
             }
         }
     }
